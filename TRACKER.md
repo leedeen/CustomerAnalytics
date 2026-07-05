@@ -2,149 +2,174 @@
 
 > Managed by the PM role. Do not edit statuses manually — ask `PM:` to update them.
 > Status: `[ ] Todo` → `[~] In Progress` → `[x] Done`
+>
+> **Before starting any issue, read its `Design ref`** in [`docs/`](docs/). The tracker says *what* and *in what order*; the design docs say *why* and *to what spec*. If an issue and a doc disagree, that's a bug — raise it with `SA:`.
 
 ---
 
 ## Milestone 1: Project Foundation
 
-| ID | Title | Status |
-|---|---|---|
-| #001 | Initialise Go module and project layout | [ ] Todo |
-| #002 | Define the ClickEvent data model | [ ] Todo |
-| #003 | Build the HTTP ingest endpoint (POST /events) | [ ] Todo |
-| #004 | Add request validation to the ingest endpoint | [ ] Todo |
+| ID | Title | Design ref | Status |
+|---|---|---|---|
+| #001 | Initialise Go module and project layout | — | [x] Done |
+| #002 | Define the ClickEvent data model | data-model | [x] Done |
+| #003 | Build the HTTP ingest endpoint (POST /v1/events) | ingest-endpoint-design · api-contract · ADR-0002/0004 | [ ] Todo |
+| #004 | Add request validation to the ingest endpoint | data-model §6 · api-contract | [ ] Todo |
 
 ---
 
 ## Milestone 2: Message Queue Integration
 
-| ID | Title | Status |
-|---|---|---|
-| #005 | Set up local Kafka with Docker Compose | [ ] Todo |
-| #006 | Write a Kafka producer in the microservice | [ ] Todo |
-| #007 | Write a Kafka consumer worker | [ ] Todo |
+| ID | Title | Design ref | Status |
+|---|---|---|---|
+| #005 | Set up local Kafka with Docker Compose | ADR-0004 | [ ] Todo |
+| #006 | Write the Kafka producer (EventPublisher) | ADR-0003/0004 · system-design §6.1 | [ ] Todo |
+| #007 | Write the Kafka consumer worker | ADR-0004 · glossary | [ ] Todo |
 
 ---
 
 ## Milestone 3: Storage
 
-| ID | Title | Status |
-|---|---|---|
-| #008 | Choose and set up a database | [ ] Todo |
-| #009 | Write the DB writer in the consumer worker | [ ] Todo |
-| #010 | Add graceful shutdown to the worker | [ ] Todo |
+| ID | Title | Design ref | Status |
+|---|---|---|---|
+| #008 | Ratify DB choice and set it up | ADR-0005 · data-model §5 | [ ] Todo |
+| #009 | Write the DB writer (EventStore) | data-model §5 · ADR-0003/0005 | [ ] Todo |
+| #010 | Add graceful shutdown to the worker | system-design §5 | [ ] Todo |
 
 ---
 
 ## Milestone 4: Observability & Hardening
 
-| ID | Title | Status |
-|---|---|---|
-| #011 | Add structured logging (slog) | [ ] Todo |
-| #012 | Add basic health-check endpoint | [ ] Todo |
-| #013 | Write integration tests for the ingest flow | [ ] Todo |
+| ID | Title | Design ref | Status |
+|---|---|---|---|
+| #011 | Add structured logging (slog) | NFR §3.7 | [ ] Todo |
+| #012 | Add health-check endpoint (GET /v1/healthz) | api-contract §4 · NFR §3.7 | [ ] Todo |
+| #013 | Write integration tests for the ingest flow | api-contract · data-model | [ ] Todo |
 
 ---
 
 ## Issue Detail
 
 ### #001 — Initialise Go module and project layout
-- **Status:** [ ] Todo
+- **Status:** [x] Done
+- **Design ref:** [system-design.md](docs/system-design.md) (component boundaries)
 - **Description:** Create the Go module and establish the folder structure for the project.
 - **Acceptance Criteria:**
   - `go.mod` exists with module path `github.com/<user>/customeranalytics`
-  - Folder structure follows standard Go project layout (`/cmd`, `/internal`)
+  - Standard Go layout: `cmd/api/` and `cmd/worker/` (two binaries — see component table), `internal/` for shared packages
   - `go build ./...` succeeds with no errors
 - **Dependencies:** None
 
 ---
 
 ### #002 — Define the ClickEvent data model
-- **Status:** [ ] Todo
-- **Description:** Define the Go struct that represents a single click event received from the frontend.
+- **Status:** [x] Done
+- **Design ref:** [data-model.md](docs/data-model.md) — implement the §2 field table exactly
+- **Description:** Define the Go struct that represents a single click event.
 - **Acceptance Criteria:**
   - Struct lives in `internal/model/event.go`
-  - Fields cover: event type, element ID, page URL, user session ID, timestamp
-  - JSON tags are defined on every field
+  - Fields match [data-model.md §2](docs/data-model.md): `event_id` (UUID), `type`, `element_id` (optional), `page_url`, `session_id`, `occurred_at`, `received_at`
+  - JSON tags on every field; `element_id` uses `omitempty`
+  - `received_at` is **server-set**, never trusted from the client — so it may be absent on decode
+  - `type` is constrained to a known set (`click`, `page_view`, `scroll`, …)
   - A unit test validates JSON marshal/unmarshal round-trip
 - **Dependencies:** #001
+- **Note:** This **supersedes** the original 5-field list — `event_id` and `received_at` were added by the SA ([data-model.md §2.1](docs/data-model.md)) to enable dedup and trustworthy timestamps.
 
 ---
 
-### #003 — Build the HTTP ingest endpoint (POST /events)
+### #003 — Build the HTTP ingest endpoint (POST /v1/events)
 - **Status:** [ ] Todo
-- **Description:** Expose a REST endpoint that accepts a batch of ClickEvents as JSON.
+- **Design ref:** [ingest-endpoint-design.md](docs/ingest-endpoint-design.md) (handler structure + `EventPublisher` seam), [api-contract.md §3](docs/api-contract.md), [ADR-0002](docs/adr/0002-rest-over-websockets.md), [ADR-0004](docs/adr/0004-kafka-as-broker.md) (interface)
+- **Description:** Expose the versioned REST endpoint that accepts a batch of ClickEvents.
 - **Acceptance Criteria:**
-  - `POST /events` accepts `application/json` body containing an array of events
-  - Returns `202 Accepted` on success
-  - Returns `400 Bad Request` if the body cannot be decoded
-  - Manually testable with `curl`
+  - `POST /v1/events` accepts an `application/json` array of events
+  - Returns `202 Accepted` with body `{"accepted": N}` on success
+  - Returns `400` if the body cannot be decoded or the array is empty
+  - Returns `415` if `Content-Type` is not `application/json`
+  - Rejects bodies over the 1 MB cap with `413`
+  - Handler depends on an **`EventPublisher` interface**, not on Kafka directly. A temporary stub implementation is fine until #006 — this is what lets you build and test the handler before Kafka exists.
+  - Manually testable with `curl` (see [api-contract.md §5](docs/api-contract.md))
 - **Dependencies:** #002
 
 ---
 
 ### #004 — Add request validation to the ingest endpoint
 - **Status:** [ ] Todo
+- **Design ref:** [data-model.md §6](docs/data-model.md) (rules), [api-contract.md §3](docs/api-contract.md) (error shape)
 - **Description:** Reject malformed or incomplete events before they reach the queue.
 - **Acceptance Criteria:**
-  - Empty batch returns `400`
-  - Missing required fields (event type, timestamp) returns `400` with a descriptive error message
-  - Valid batch still returns `202`
+  - Each event validated per [data-model.md §6](docs/data-model.md): required fields present (`event_id`, `type`, `page_url`, `session_id`, `occurred_at`), `type` in the allowed set, `occurred_at` parses as RFC 3339
+  - Empty batch → `400`; batch larger than 500 events → `400`
+  - Errors use the envelope `{"error", "message", "index"}` identifying the offending event ([api-contract.md §3](docs/api-contract.md))
+  - **Whole-batch rejection:** if any event is invalid, reject the whole batch (the v1 choice — see api-contract Open Question #2)
+  - A valid batch still returns `202`
 - **Dependencies:** #003
 
 ---
 
 ### #005 — Set up local Kafka with Docker Compose
 - **Status:** [ ] Todo
+- **Design ref:** [ADR-0004](docs/adr/0004-kafka-as-broker.md)
 - **Description:** Run a single-broker Kafka instance locally for development.
 - **Acceptance Criteria:**
-  - `docker compose up` starts Kafka and Zookeeper (or KRaft)
-  - Can produce and consume a test message using `kafka-console-producer` / `kafka-console-consumer`
-  - Topic `click-events` is created on startup
+  - `docker compose up` starts Kafka (KRaft mode preferred, or ZooKeeper)
+  - Topic `click-events` is created on startup with **multiple partitions** (e.g. 3) so the worker can scale later
+  - Can produce/consume a test message with `kafka-console-producer` / `kafka-console-consumer`
 - **Dependencies:** #001
+- **Note:** Partitioning *by `session_id`* is a producer concern, implemented in #006 — here we just provision the partitions.
 
 ---
 
-### #006 — Write a Kafka producer in the microservice
+### #006 — Write the Kafka producer (EventPublisher)
 - **Status:** [ ] Todo
-- **Description:** After validation, publish the batch to the `click-events` Kafka topic.
+- **Design ref:** [ADR-0003](docs/adr/0003-queue-based-decoupling.md), [ADR-0004](docs/adr/0004-kafka-as-broker.md), [system-design.md §6.1](docs/system-design.md)
+- **Description:** Provide the real Kafka implementation of the `EventPublisher` interface from #003.
 - **Acceptance Criteria:**
-  - Each event in the batch is published as a separate message
-  - Producer errors are logged and return `500` to the caller
+  - Each event published as a **separate message keyed by `session_id`** (preserves per-session order)
+  - Producer uses **`acks=all`** and publishes **synchronously *before* the handler returns `202`** (the durability promise)
+  - If the broker is unreachable or the publish fails, the handler returns **`503`** (not `500`) so the client retries — this also feeds the health check (#012)
   - Messages are visible in `kafka-console-consumer` after a valid POST
 - **Dependencies:** #004, #005
 
 ---
 
-### #007 — Write a Kafka consumer worker
+### #007 — Write the Kafka consumer worker
 - **Status:** [ ] Todo
+- **Design ref:** [ADR-0004](docs/adr/0004-kafka-as-broker.md), [glossary.md](docs/glossary.md) (consumer group, offset)
 - **Description:** A separate Go binary that reads from `click-events` and prints each event (storage comes in #009).
 - **Acceptance Criteria:**
   - Separate binary under `cmd/worker/`
-  - Reads and deserialises each message into a `ClickEvent`
+  - Consumes as a **consumer group** (named group ID) so it can scale to multiple instances later
+  - Reads via an **`EventConsumer` interface**; deserialises each message into `model.ClickEvent`
   - Logs each received event to stdout
-  - Runs alongside the microservice without conflict
+  - Runs alongside the API without conflict
 - **Dependencies:** #006
 
 ---
 
-### #008 — Choose and set up a database
+### #008 — Ratify DB choice and set it up
 - **Status:** [ ] Todo
-- **Description:** Decide on a database and add it to Docker Compose.
+- **Design ref:** [ADR-0005](docs/adr/0005-database-selection.md) (currently **Proposed**), [data-model.md §5](docs/data-model.md)
+- **Description:** Make the database decision official, then stand it up locally.
 - **Acceptance Criteria:**
-  - Database chosen and justified in `docs/db-decision.md`
-  - Running locally via Docker Compose
-  - Schema migration or init script creates the `click_events` table
+  - Confirm PostgreSQL (or override with justification) and record it in `docs/db-decision.md`
+  - **Flip [ADR-0005](docs/adr/0005-database-selection.md) status from Proposed → Accepted** (or supersede it if you chose differently)
+  - DB runs locally via Docker Compose (reuse the #005 compose file)
+  - Schema/init script creates the `click_events` table per [data-model.md §5](docs/data-model.md): `event_id` PRIMARY KEY, indexes on `occurred_at` and `session_id`
 - **Dependencies:** #005
 
 ---
 
-### #009 — Write the DB writer in the consumer worker
+### #009 — Write the DB writer (EventStore)
 - **Status:** [ ] Todo
-- **Description:** Persist each consumed event to the database.
+- **Design ref:** [data-model.md §5/§5.1](docs/data-model.md), [ADR-0003](docs/adr/0003-queue-based-decoupling.md) (at-least-once), [ADR-0005](docs/adr/0005-database-selection.md)
+- **Description:** Persist each consumed event to the database behind an `EventStore` interface.
 - **Acceptance Criteria:**
-  - Worker inserts each `ClickEvent` into the database after consuming it
-  - DB errors are logged; the worker does not crash on a single insert failure
+  - Define an **`EventStore` interface** + an implementation for the chosen DB
+  - Worker inserts each event after consuming it
+  - **Dedup on insert** using the `event_id` primary key (`INSERT ... ON CONFLICT DO NOTHING`) — this is what makes at-least-once safe
+  - DB errors are logged; a single insert failure does not crash the worker
   - Records are visible via a DB client after an end-to-end test
 - **Dependencies:** #007, #008
 
@@ -152,44 +177,73 @@
 
 ### #010 — Add graceful shutdown to the worker
 - **Status:** [ ] Todo
+- **Design ref:** [system-design.md §5](docs/system-design.md), [glossary.md](docs/glossary.md) (graceful shutdown, offset commit)
 - **Description:** The worker should finish in-flight work before exiting on SIGINT/SIGTERM.
 - **Acceptance Criteria:**
-  - `CTRL+C` causes the worker to finish its current message, commit the offset, and exit cleanly
-  - No messages are lost during shutdown
+  - `CTRL+C` (SIGINT/SIGTERM) causes the worker to finish its current message, **commit the offset only after a successful DB write**, and exit cleanly
+  - Uses `context` cancellation to coordinate shutdown
+  - No messages are lost during shutdown (at-least-once preserved)
 - **Dependencies:** #009
 
 ---
 
 ### #011 — Add structured logging (slog)
 - **Status:** [ ] Todo
-- **Description:** Replace any `fmt.Println` / `log.Print` with Go's `slog` package.
+- **Design ref:** [non-functional-requirements.md §3.7](docs/non-functional-requirements.md)
+- **Description:** Replace any `fmt.Println` / `log.Print` with Go's `log/slog` package.
 - **Acceptance Criteria:**
   - All log output is JSON-formatted
-  - Each log line includes: `level`, `time`, `msg`, and relevant context fields
-  - Both the microservice and worker use the same logger setup
+  - Each line includes `level`, `time`, `msg`, and relevant context fields
+  - Both the API and the worker share the same logger setup (e.g. an `internal/` helper)
 - **Dependencies:** #009
 
 ---
 
-### #012 — Add basic health-check endpoint
+### #012 — Add health-check endpoint (GET /v1/healthz)
 - **Status:** [ ] Todo
-- **Description:** Expose `GET /healthz` so infrastructure can probe the microservice.
+- **Design ref:** [api-contract.md §4](docs/api-contract.md), [non-functional-requirements.md §3.7](docs/non-functional-requirements.md)
+- **Description:** Expose a probe so a load balancer can route around a sick instance.
 - **Acceptance Criteria:**
-  - Returns `200 OK` with `{"status": "ok"}` when healthy
-  - Returns `503` if the Kafka producer cannot be reached
+  - `GET /v1/healthz` returns `200` with `{"status": "ok"}` when healthy and able to reach Kafka
+  - Returns `503` with `{"status": "degraded"}` when the Kafka producer cannot be reached
 - **Dependencies:** #006
 
 ---
 
 ### #013 — Write integration tests for the ingest flow
 - **Status:** [ ] Todo
+- **Design ref:** [api-contract.md](docs/api-contract.md), [data-model.md](docs/data-model.md)
 - **Description:** End-to-end test: POST events → confirm they appear in the DB.
 - **Acceptance Criteria:**
-  - Test spins up dependencies (or uses testcontainers)
-  - POSTs a known batch and queries the DB to assert the rows exist
+  - Test spins up dependencies (testcontainers or the compose stack)
+  - POSTs a known batch to `/v1/events` and queries the DB to assert the rows exist
+  - **Dedup check:** posting the same `event_id` twice results in exactly one row
   - Runs with `go test ./...`
 - **Dependencies:** #010
 
 ---
 
-*Last updated: 2026-06-25*
+## Deferred / Future Backlog
+
+Captured from the **Open Questions** in the design docs. Not scheduled — parked here so they aren't lost. Promote to a numbered issue (and write/update an ADR) when we decide to tackle one.
+
+| ID | Item | Source | Why deferred |
+|----|------|--------|--------------|
+| #D01 | Collector authentication (API key / origin allow-list) | api-contract Q1 · NFR §3.8 | Not needed for local v1; required before public exposure. |
+| #D02 | PII redaction in `page_url` + data retention policy | data-model Q1/Q2 | Needs a privacy decision before storing real traffic. |
+| #D03 | Rate limiting + `429 Too Many Requests` | api-contract Q3 · NFR Q3 | Abuse protection; only matters once publicly reachable. |
+| #D04 | Partial-batch acceptance (vs whole-batch reject) | api-contract Q2 | v1 rejects whole batch; revisit if collectors find it painful. |
+| #D05 | `type` enum governance (canonical list + how to add) | data-model Q3 | Fine with a hardcoded set until event types proliferate. |
+| #D06 | Schema evolution strategy (adding fields later) | data-model Q4 | No second version of the schema yet. |
+| #D07 | Re-validate NFR numbers against real traffic | NFR §1/Q1 | Current targets are assumptions; need production data. |
+
+---
+
+## Changelog
+
+- **2026-06-27** — #002 closed (graded **A** by SDEV): `internal/model/event.go` defines `ClickEvent` (7 fields, JSON tags, `element_id`/`received_at` `omitempty`), `EventType` enum, `received_at` as `*time.Time` (absent → `nil`). `event_test.go` covers marshal/unmarshal round-trip + absent-`received_at` decode; both pass, gofmt/vet clean. Next: #003.
+- **2026-06-27** — Formally reconciled data-model.md §2.1: PM **accepted** the SA's two added fields (`event_id`, `received_at`); §2.1 marked resolved. #002's criteria already reflected both, so no criteria change — this just closes the open proposal on paper.
+- **2026-06-27** — #001 closed: `go.mod` initialised (`github.com/leedeen01/CustomerAnalytics`, go 1.25), `cmd/api` + `cmd/worker` + `internal` layout created, both `package main` stubs build clean (`go build ./...` OK). Next: #002.
+- **2026-06-25** — Aligned the tracker with the SA design docs in `docs/`: added `Design ref` to every issue; updated #002 for the `event_id`/`received_at` fields; moved API paths to `/v1/`; specified the producer durability contract (`acks=all` before `202`, `503` on broker failure) in #006; introduced the `EventPublisher`/`EventStore`/`EventConsumer` interfaces across #003/#006/#007/#009; added the ADR-0005 ratification step to #008; added the Deferred backlog (#D01–#D07).
+
+*Last updated: 2026-06-27* (#001, #002 done)

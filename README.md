@@ -31,6 +31,17 @@ This decoupling prevents traffic spikes from overwhelming the database. If the s
 | Worker | Background consumer service |
 | Storage | Database (TBD) |
 
+## Documentation
+
+Architecture and design live in [`docs/`](docs/). Start with [`docs/README.md`](docs/README.md) for the reading order. Highlights:
+
+- [System Design](docs/system-design.md) — components, data flow, and key decisions
+- [Non-Functional Requirements](docs/non-functional-requirements.md) — scale, latency, and durability targets
+- [Data Model](docs/data-model.md) and [API Contract](docs/api-contract.md)
+- [Architecture Decision Records](docs/adr/) — the "why" behind each major choice
+
+Task planning and the issue backlog live in [`TRACKER.md`](TRACKER.md).
+
 ## Getting Started
 
 > Setup instructions will be added as services are implemented.
