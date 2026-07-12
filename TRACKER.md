@@ -13,7 +13,7 @@
 |---|---|---|---|
 | #001 | Initialise Go module and project layout | — | [x] Done |
 | #002 | Define the ClickEvent data model | data-model | [x] Done |
-| #003 | Build the HTTP ingest endpoint (POST /v1/events) | ingest-endpoint-design · api-contract · ADR-0002/0004 | [ ] Todo |
+| #003 | Build the HTTP ingest endpoint (POST /v1/events) | ingest-endpoint-design · api-contract · ADR-0002/0004 | [x] Done |
 | #004 | Add request validation to the ingest endpoint | data-model §6 · api-contract | [ ] Todo |
 
 ---
@@ -79,7 +79,7 @@
 ---
 
 ### #003 — Build the HTTP ingest endpoint (POST /v1/events)
-- **Status:** [ ] Todo
+- **Status:** [x] Done
 - **Design ref:** [ingest-endpoint-design.md](docs/ingest-endpoint-design.md) (handler structure + `EventPublisher` seam), [api-contract.md §3](docs/api-contract.md), [ADR-0002](docs/adr/0002-rest-over-websockets.md), [ADR-0004](docs/adr/0004-kafka-as-broker.md) (interface)
 - **Description:** Expose the versioned REST endpoint that accepts a batch of ClickEvents.
 - **Acceptance Criteria:**
@@ -241,9 +241,10 @@ Captured from the **Open Questions** in the design docs. Not scheduled — parke
 
 ## Changelog
 
+- **2026-07-12** — #003 closed: `POST /v1/events` live in `internal/ingest/handler.go` (`ServeEvents`), depending on the `EventPublisher` interface (`publisher.go`) with a `StubPublisher` until #006; route wired in `cmd/api/main.go` (`POST /v1/events`, Go 1.22 method pattern) on `:8080`. All acceptance criteria met — `202 {"accepted":N}`, `400` (empty/undecodable), `415`, `413` (1 MB cap via `MaxBytesReader`). `handler_test.go` is table-driven across all 7 status paths; `build`/`vet`/`test` clean. **Graded B–** (SDEV): asserts status codes only — side-effect assertions (`saw` slice: N published, UTC `ReceivedAt` stamp, `exactly failAfter` on 503, decode `{"accepted":N}`) still owed; carry into #013. Also: test bodies use placeholder JSON (`{"event":"test"}`), so once #004 validation lands those fixtures must become real events. Next: #004.
 - **2026-06-27** — #002 closed (graded **A** by SDEV): `internal/model/event.go` defines `ClickEvent` (7 fields, JSON tags, `element_id`/`received_at` `omitempty`), `EventType` enum, `received_at` as `*time.Time` (absent → `nil`). `event_test.go` covers marshal/unmarshal round-trip + absent-`received_at` decode; both pass, gofmt/vet clean. Next: #003.
 - **2026-06-27** — Formally reconciled data-model.md §2.1: PM **accepted** the SA's two added fields (`event_id`, `received_at`); §2.1 marked resolved. #002's criteria already reflected both, so no criteria change — this just closes the open proposal on paper.
 - **2026-06-27** — #001 closed: `go.mod` initialised (`github.com/leedeen01/CustomerAnalytics`, go 1.25), `cmd/api` + `cmd/worker` + `internal` layout created, both `package main` stubs build clean (`go build ./...` OK). Next: #002.
 - **2026-06-25** — Aligned the tracker with the SA design docs in `docs/`: added `Design ref` to every issue; updated #002 for the `event_id`/`received_at` fields; moved API paths to `/v1/`; specified the producer durability contract (`acks=all` before `202`, `503` on broker failure) in #006; introduced the `EventPublisher`/`EventStore`/`EventConsumer` interfaces across #003/#006/#007/#009; added the ADR-0005 ratification step to #008; added the Deferred backlog (#D01–#D07).
 
-*Last updated: 2026-06-27* (#001, #002 done)
+*Last updated: 2026-07-12* (#001, #002, #003 done)

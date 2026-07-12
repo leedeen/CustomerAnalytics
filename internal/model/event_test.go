@@ -10,7 +10,15 @@ import (
 func TestClickEvent_RoundTrip(t *testing.T) {
 	// 1. construct a full ClickEvent (all fields, ReceivedAt set)
 	now := time.Now().Truncate(0)
-	want := ClickEvent{EventID: "5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37", Type: EventClick, ElementID: "button-123", PageURL: "https://example.com/page", SessionID: "session-456", OccurredAt: time.Now().Truncate(0), ReceivedAt: &now}
+	want := ClickEvent{
+		EventID:    "5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37",
+		Type:       EventClick,
+		ElementID:  "button-123",
+		PageURL:    "https://example.com/page",
+		SessionID:  "session-456",
+		OccurredAt: time.Now().Truncate(0),
+		ReceivedAt: &now,
+	}
 	// 2. json.Marshal it -> bytes
 	data, err := json.Marshal(want)
 	if err != nil {
@@ -36,7 +44,7 @@ func TestClickEvent_DecodeWithoutReceivedAt(t *testing.T) {
     "type": "click",
     "page_url": "https://example.com/page",
     "session_id": "session-456",
-    "occurred_at": "2026-06-25T14:03:09Z",
+    "occurred_at": "2026-06-25T14:03:09Z"
 	}`
 	var ce ClickEvent
 	err := json.Unmarshal([]byte(input), &ce)
