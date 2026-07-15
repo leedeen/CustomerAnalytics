@@ -51,16 +51,11 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 			) // 413
 			return
 		}
-
-		http.Error(w, "Bad request: malformed JSON", http.StatusBadRequest) // 400
+		writeError(w, http.StatusBadRequest, "malformed_json", "Malformed JSON", nil)
 		return
 	}
 	if len(payload) == 0 || len(payload) > 500 {
-		http.Error(
-			w,
-			"Bad request: payload must contain 1 to 500 events",
-			http.StatusBadRequest,
-		) // 400
+		writeError(w, http.StatusBadRequest, "invalid_batch_size", "Payload must contain 1 to 500 events", nil)
 		return
 	}
 
@@ -75,8 +70,7 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 		// client retry. Safe because the consumer dedups on event_id (#009).
 		err := h.pub.Publish(r.Context(), payload[i])
 		if err != nil {
-			log.Printf("error publishing event: %v", err)
-			http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Failed to publish event", &i)
 			return
 		}
 	}
@@ -93,5 +87,31 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		// This log handles the rare case where encoding fails after headers are sent
 		log.Printf("failed to encode response payload: %v", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string, index *int) {
+	// 1. Set Content-Type header to "application/json" BEFORE WriteHeader
+	w.Header().Set("Content-Type", "application/json")
+
+	// 2. Write the HTTP status code
+	w.WriteHeader(status)
+
+	// 3. Build the payload object
+	// omitempty ensures that if index is nil, it won't appear in the JSON at all
+	payload := struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+		Index   *int   `json:"index,omitempty"`
+	}{
+		Error:   code,
+		Message: message,
+		Index:   index,
+	}
+
+	// 4. JSON-encode the payload directly to the response writer
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		// 5. If encode fails: log it (headers/status are already sent)
+		log.Printf("failed to encode error response: %v", err)
 	}
 }
