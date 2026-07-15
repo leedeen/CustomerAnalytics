@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -76,14 +77,14 @@ func TestServeEvents(t *testing.T) {
 		{
 			name:        "valid batch",
 			contentType: "application/json",
-			body:        `[{"event": "test"}]`,
+			body:        `[{"event_id":"5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37","type":"page_view","element_id":"button-123","page_url":"https://example.com/page","session_id":"session-456","occurred_at":"2026-07-15T00:00:00Z"}]`,
 			pub:         &recordingPublisher{},
 			wantStatus:  http.StatusAccepted, // 202
 		},
 		{
 			name:        "failing publisher",
 			contentType: "application/json",
-			body:        `[{"event": "test"}]`,
+			body:        `[{"event_id":"5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37","type":"page_view","element_id":"button-123","page_url":"https://example.com/page","session_id":"session-456","occurred_at":"2026-07-15T00:00:00Z"}]`,
 			pub:         &failingPublisher{},
 			wantStatus:  http.StatusServiceUnavailable, // 503
 		},
@@ -107,7 +108,6 @@ func TestServeEvents(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// TODO(you):
 			req, err := http.NewRequest(http.MethodPost, "/events", bytes.NewBufferString(tt.body))
 			if err != nil {
 				t.Fatalf("Failed to create request: %v", err)
@@ -130,12 +130,81 @@ func TestServeEvents(t *testing.T) {
 					tt.wantStatus,
 				)
 			}
-			//   req := httptest.NewRequest(http.MethodPost, "/v1/events", <reader over tt.body>)
-			//   set the Content-Type header from tt.contentType
-			//   rec := httptest.NewRecorder()
-			//   h := NewHandler(tt.pub)
-			//   h.ServeEvents(rec, req)
-			//   if rec.Code != tt.wantStatus { t.Errorf(...) }
 		})
+	}
+}
+
+func TestServeEvents_WholeBatchRejection(t *testing.T) {
+	// 1. Arrange: JSON array of [valid event, invalid event (missing event_id)]
+	bodyData := []map[string]interface{}{
+		{
+			"event_id":    "5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37",
+			"type":        "page_view",
+			"element_id":  "button-123",
+			"page_url":    "https://example.com/page",
+			"session_id":  "session-456",
+			"occurred_at": "2026-07-15T00:00:00Z",
+		},
+		{
+			// Invalid: missing 'event_id'
+			"type":        "page_view",
+			"element_id":  "button-123",
+			"page_url":    "https://example.com/page",
+			"session_id":  "session-456",
+			"occurred_at": "2026-07-15T00:00:00Z",
+		},
+	}
+
+	bodyBytes, err := json.Marshal(bodyData)
+	if err != nil {
+		t.Fatalf("failed to marshal request body: %v", err)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, "/events", bytes.NewReader(bodyBytes))
+	if err != nil {
+		t.Fatalf("failed to create request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	pub := &recordingPublisher{}
+	rr := httptest.NewRecorder()
+
+	// 2. Act: Execute handler
+	NewHandler(pub).ServeEvents(rr, req)
+
+	// 3. Assert: Verify the outer envelope and the transactional "all-or-nothing" safety
+	if rr.Code != http.StatusBadRequest {
+		t.Errorf("expected status %d, got %d", http.StatusBadRequest, rr.Code)
+	}
+
+	gotContentType := rr.Header().Get("Content-Type")
+	if gotContentType != "application/json" {
+		t.Errorf("expected Content-Type 'application/json', got '%s'", gotContentType)
+	}
+
+	// The central assertion: No events hit downstream because of the invalid 2nd item
+	if len(pub.saw) != 0 {
+		t.Errorf("expected 0 events to be published (atomic rollback), but published %d", len(pub.saw))
+	}
+
+	// 4. Assert: Inspect the machine-readable error payload
+	var resp struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+		Index   *int   `json:"index"`
+	}
+
+	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to parse error response JSON: %v", err)
+	}
+
+	if resp.Error != "validation_failed" {
+		t.Errorf("expected error code 'validation_failed', got '%s'", resp.Error)
+	}
+
+	if resp.Index == nil {
+		t.Error("expected index pointer to be non-nil")
+	} else if *resp.Index != 1 {
+		t.Errorf("expected error index to point to 1 (second item), got %d", *resp.Index)
 	}
 }

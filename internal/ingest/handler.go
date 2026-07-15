@@ -3,6 +3,7 @@ package ingest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"mime"
 	"net/http"
@@ -54,13 +55,22 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "malformed_json", "Malformed JSON", nil)
 		return
 	}
+
 	if len(payload) == 0 || len(payload) > 500 {
 		writeError(w, http.StatusBadRequest, "invalid_batch_size", "Payload must contain 1 to 500 events", nil)
 		return
 	}
 
 	// 4. (validation gap — #004)
-	// not done yet
+	for i := range payload {
+		err := payload[i].Validate()
+		if err != nil {
+			idx := i
+			writeError(w, http.StatusBadRequest, "validation_failed", fmt.Sprintf("event[%d]: %s", i, err), &idx)
+			return
+		}
+
+	}
 
 	receivedAt := time.Now().UTC()
 	for i := range payload {
@@ -70,7 +80,7 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 		// client retry. Safe because the consumer dedups on event_id (#009).
 		err := h.pub.Publish(r.Context(), payload[i])
 		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Failed to publish event", &i)
+			http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 			return
 		}
 	}
