@@ -60,3 +60,57 @@ func TestClickEvent_DecodeWithoutReceivedAt(t *testing.T) {
 		t.Errorf("expected Type %q, got %q", EventClick, ce.Type)
 	}
 }
+
+func TestEventTypeValid(t *testing.T) {
+	if !EventClick.Valid() {
+		t.Error("click should be valid")
+	}
+	if EventType("nope").Valid() {
+		t.Error("nope should be invalid")
+	}
+}
+
+func TestClickEvent_Validate(t *testing.T) {
+	now := time.Now().Truncate(0)
+	testCase := ClickEvent{
+		EventID:    "5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37",
+		Type:       EventPageView,
+		ElementID:  "button-123",
+		PageURL:    "https://example.com/page",
+		SessionID:  "session-456",
+		OccurredAt: time.Now().Truncate(0),
+		ReceivedAt: &now,
+	}
+	emptyElementID := ""
+	missingEventID := ""
+	whitespaceEventID := "   "
+	missingSessionID := ""
+	whitespaceSessionID := "   "
+	missingPageURL := ""
+	unknownEventType := EventType("unknown")
+	missingOccurredAt := time.Time{}
+
+	tests := []struct {
+		name    string
+		event   ClickEvent
+		wantErr bool
+	}{
+		{"valid click", ClickEvent{EventID: testCase.EventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: testCase.SessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, false},
+		{"valid page_view, no element_id", ClickEvent{EventID: testCase.EventID, Type: EventPageView, ElementID: emptyElementID, PageURL: testCase.PageURL, SessionID: testCase.SessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, false},
+		{"missing event_id", ClickEvent{EventID: missingEventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: testCase.SessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+		{"whitespace-only event_id", ClickEvent{EventID: whitespaceEventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: testCase.SessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+		{"missing session_id", ClickEvent{EventID: testCase.EventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: missingSessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+		{"whitespace-only session_id", ClickEvent{EventID: testCase.EventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: whitespaceSessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+		{"missing PageURL", ClickEvent{EventID: testCase.EventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: missingPageURL, SessionID: testCase.SessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+		{"unknown Event Type", ClickEvent{EventID: testCase.EventID, Type: unknownEventType, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: testCase.SessionID, OccurredAt: testCase.OccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+		{"missing OccurredAt", ClickEvent{EventID: testCase.EventID, Type: testCase.Type, ElementID: testCase.ElementID, PageURL: testCase.PageURL, SessionID: testCase.SessionID, OccurredAt: missingOccurredAt, ReceivedAt: testCase.ReceivedAt}, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.event.Validate(); (err != nil) != tt.wantErr {
+				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
