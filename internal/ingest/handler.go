@@ -65,8 +65,7 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 	for i := range payload {
 		err := payload[i].Validate()
 		if err != nil {
-			idx := i
-			writeError(w, http.StatusBadRequest, "validation_failed", fmt.Sprintf("event[%d]: %s", i, err), &idx)
+			writeError(w, http.StatusBadRequest, "validation_failed", fmt.Sprintf("event[%d]: %s", i, err), &i)
 			return
 		}
 
