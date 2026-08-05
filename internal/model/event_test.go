@@ -17,7 +17,7 @@ func TestClickEvent_RoundTrip(t *testing.T) {
 		PageURL:    "https://example.com/page",
 		SessionID:  "session-456",
 		OccurredAt: time.Now().Truncate(0),
-		ReceivedAt: &now,
+		ReceivedAt: now,
 	}
 	// 2. json.Marshal it -> bytes
 	data, err := json.Marshal(want)
@@ -51,11 +51,9 @@ func TestClickEvent_DecodeWithoutReceivedAt(t *testing.T) {
 	if err != nil {
 		t.Errorf("Error: %v", err)
 	}
-	// assert ReceivedAt is what your type choice says absence looks like
-	if ce.ReceivedAt != nil {
-		t.Errorf("expected ReceivedAt to be nil when absent, got %v", ce.ReceivedAt)
+	if !ce.ReceivedAt.IsZero() {
+		t.Errorf("expected ReceivedAt to be zero/unset, got %v", ce.ReceivedAt)
 	}
-
 	if ce.Type != EventClick {
 		t.Errorf("expected Type %q, got %q", EventClick, ce.Type)
 	}
@@ -79,7 +77,7 @@ func TestClickEvent_Validate(t *testing.T) {
 		PageURL:    "https://example.com/page",
 		SessionID:  "session-456",
 		OccurredAt: time.Now().Truncate(0),
-		ReceivedAt: &now,
+		ReceivedAt: now,
 	}
 	emptyElementID := ""
 	missingEventID := ""
@@ -112,5 +110,33 @@ func TestClickEvent_Validate(t *testing.T) {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+func TestClickEvent_MarshalOmitsZeroReceivedAt(t *testing.T) {
+	// 1. Build a ClickEvent with every field set EXCEPT ReceivedAt (leave it zero/nil)
+	ce := ClickEvent{
+		EventID:    "5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37",
+		Type:       EventClick,
+		ElementID:  "button-123",
+		PageURL:    "https://example.com/page",
+		SessionID:  "session-456",
+		OccurredAt: time.Now().Truncate(0),
+		// ReceivedAt is omitted / zero
+	}
+
+	// 2. Marshal to JSON
+	data, err := json.Marshal(ce)
+	if err != nil {
+		t.Fatalf("marshalling ClickEvent: %v", err)
+	}
+
+	// 3. Unmarshal into map[string]any to verify key absence
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("unmarshalling into map: %v", err)
+	}
+
+	if _, exists := raw["received_at"]; exists {
+		t.Errorf("expected received_at key to be omitted from JSON, but key was present in payload: %s", string(data))
 	}
 }

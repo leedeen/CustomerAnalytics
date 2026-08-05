@@ -24,6 +24,7 @@ Copy the template below, give it the next number, fill it in, and add a row to t
 | [0003](0003-queue-based-decoupling.md) | Decouple ingest from storage with a message queue | Accepted |
 | [0004](0004-kafka-as-broker.md) | Use Kafka as the message broker | Accepted |
 | [0005](0005-database-selection.md) | Database engine selection | **Proposed** — ratify in #008 |
+| [0006](0006-kafka-client-library.md) | Use `segmentio/kafka-go` as the Kafka client library | Accepted |
 
 ## Template
 

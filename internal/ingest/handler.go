@@ -61,7 +61,6 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 4. (validation gap — #004)
 	for i := range payload {
 		err := payload[i].Validate()
 		if err != nil {
@@ -73,7 +72,7 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 
 	receivedAt := time.Now().UTC()
 	for i := range payload {
-		payload[i].ReceivedAt = &receivedAt
+		payload[i].ReceivedAt = receivedAt
 
 		// Not atomic across the batch: a failure here re-sends earlier events on
 		// client retry. Safe because the consumer dedups on event_id (#009).

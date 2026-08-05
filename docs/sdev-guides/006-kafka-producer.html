@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDEV Guide — #006: Kafka Producer (EventPublisher)</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2328;
+    --muted: #57606a;
+    --border: #d8dee4;
+    --code-bg: #f6f8fa;
+    --accent: #8250df;
+    --accent-bg: #faf5ff;
+    --why-border: #8250df;
+    --link: #0969da;
+    --checkbox-border: #8c959f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117;
+      --fg: #e6edf3;
+      --muted: #9198a1;
+      --border: #30363d;
+      --code-bg: #161b22;
+      --accent: #c297ff;
+      --accent-bg: #1a1224;
+      --why-border: #a371f7;
+      --link: #4493f8;
+      --checkbox-border: #6e7681;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.6;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 2.5rem 1.5rem 5rem;
+  }
+  h1 {
+    font-size: 1.6rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.75rem;
+  }
+  h2 {
+    font-size: 1.2rem;
+    margin-top: 2.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
+  h2:first-of-type { border-top: none; padding-top: 0; }
+  .meta {
+    color: var(--muted);
+    font-size: 0.92rem;
+    margin: 0.2rem 0;
+  }
+  .meta strong { color: var(--fg); }
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    background: var(--code-bg);
+    padding: 0.15em 0.4em;
+    border-radius: 4px;
+    font-size: 0.88em;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    font-size: 0.88rem;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    font-size: 1em;
+  }
+  blockquote.scope-note {
+    margin: 1.25rem 0;
+    padding: 0.9rem 1.1rem;
+    border-left: 4px solid var(--muted);
+    background: var(--code-bg);
+    color: var(--muted);
+    border-radius: 0 6px 6px 0;
+    font-size: 0.94rem;
+  }
+  .why {
+    margin: 1rem 0 1.4rem;
+    padding: 0.9rem 1.1rem;
+    border-left: 4px solid var(--why-border);
+    background: var(--accent-bg);
+    border-radius: 0 6px 6px 0;
+    font-size: 0.94rem;
+  }
+  .why strong.label {
+    color: var(--accent);
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .question {
+    margin: 1rem 0;
+    padding: 0.85rem 1.1rem;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    font-size: 0.94rem;
+  }
+  .question strong.label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  ul, ol { padding-left: 1.4rem; }
+  li { margin: 0.25rem 0; }
+  ul.checklist { list-style: none; padding-left: 0; }
+  ul.checklist li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    margin: 0.4rem 0;
+  }
+  ul.checklist input[type="checkbox"] {
+    margin-top: 0.3rem;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent);
+  }
+  .step-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 0;
+  }
+  footer {
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+</style>
+</head>
+<body>
+
+<h1>SDEV Guide — #006: Write the Kafka producer (EventPublisher)</h1>
+<p class="meta"><strong>Role:</strong> SDEV mentorship notes, not an architecture doc — see the boundary note below.</p>
+<p class="meta"><strong>Issue:</strong> <a href="../../TRACKER.md">#006</a> · <strong>Design ref:</strong>
+  <a href="../adr/0003-queue-based-decoupling.md">ADR-0003</a>,
+  <a href="../adr/0004-kafka-as-broker.md">ADR-0004</a>,
+  <a href="../adr/0006-kafka-client-library.md">ADR-0006</a>
+</p>
+
+<blockquote class="scope-note">
+This is a checklist and set of skeletons for implementing #006, not a design document — it belongs to the <em>how do I build this</em> question, not the <em>why did we choose this</em> question that <code>docs/adr/</code> and the rest of <code>docs/</code> answer (see <a href="../README.md">docs/README.md</a> on document ownership). It'll go stale once #006 closes; that's fine, it's scaffolding, not the source of truth. No working implementation code appears below on purpose — you write every line, this just marks the path and asks the questions worth pausing on.
+</blockquote>
+
+<h2>Step 0 — Get the dependency</h2>
+<pre><code>go get github.com/segmentio/kafka-go</code></pre>
+<p>Check <code>go.mod</code> and <code>go.sum</code> after — you should see the module added. Run <code>go build ./...</code> once just to confirm nothing's broken yet.</p>
+<div class="why">
+  <strong class="label">Why this library</strong>
+  <a href="../adr/0006-kafka-client-library.md">ADR-0006</a> picked <code>segmentio/kafka-go</code> over <code>confluent-kafka-go</code> (needs cgo — a C compiler and <code>librdkafka</code> in the Docker build, unnecessary friction here) and over <code>sarama</code>/<code>franz-go</code> (more capable, but more API surface than this contract needs). It's pure Go and its <code>Writer</code> maps almost directly onto "publish synchronously with acks=all."
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 1 — Skeleton the type in <code>publisher.go</code></h2>
+<p>Add this shape (signatures only — you fill the bodies):</p>
+<pre><code>type KafkaPublisher struct {
+    writer *kafka.Writer
+}
+
+func NewKafkaPublisher(brokers []string, topic string) *KafkaPublisher {
+    // construct a *kafka.Writer here
+}
+
+func (p *KafkaPublisher) Publish(ctx context.Context, e model.ClickEvent) error {
+    // build and write one kafka.Message here
+}</code></pre>
+<p>Leave <code>StubPublisher</code> exactly as it is — don't touch it.</p>
+<div class="why">
+  <strong class="label">Why a new type instead of editing StubPublisher</strong>
+  Both types satisfy the same <code>EventPublisher</code> interface (that's the point of the interface from #003/ADR-0004 — the handler doesn't know or care which one it's holding). <code>StubPublisher</code> is still wired into <code>handler_test.go</code>; if you repurpose it into the real Kafka implementation, your existing tests either break or start silently hitting a real broker. Two types, one interface, each doing one job.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 2 — Fill in <code>NewKafkaPublisher</code></h2>
+<p>Go read the <a href="https://pkg.go.dev/github.com/segmentio/kafka-go#Writer"><code>kafka.Writer</code> docs</a> and find the three fields that matter for this contract:</p>
+<ul>
+  <li>the one that takes your broker addresses</li>
+  <li>the one that takes the topic name</li>
+  <li>the one that sets acknowledgement level — look for the constant that means "wait for all in-sync replicas," not just the leader</li>
+</ul>
+<div class="question">
+  <strong class="label">Question to answer yourself before moving on</strong>
+  What's the <em>default</em> value of <code>Writer.Async</code>? Is that default compatible with "publish synchronously before the handler returns <code>202</code>," or do you need to set it explicitly? Check the doc comment, don't guess.
+</div>
+<div class="why">
+  <strong class="label">Why acks=all + synchronous matters</strong>
+  This is the actual durability promise the <code>202</code> response makes to the caller — "your event is safely committed to Kafka, not just handed to a buffer that might still lose it." <code>RequiredAcks: kafka.RequireAll</code> waits for every in-sync replica to confirm the write before the broker acks back, so a single broker crashing right after doesn't lose the message. Async writing would return <code>202</code> <em>before</em> that confirmation — faster, but it turns the <code>202</code> into a lie if the write later fails. ADR-0003 explicitly chose "durability for the <code>202</code> promise" as a design goal, so this isn't a knob to tune for performance later — it's the contract.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 3 — Fill in <code>Publish</code></h2>
+<p>Pseudocode:</p>
+<pre><code>1. Marshal `e` into JSON bytes (you already have this from #002 — same encoding used everywhere else)
+2. Build a kafka.Message with:
+     - Key: the field that makes session_id-ordering work (check the Message struct — which field does kafka-go partition on?)
+     - Value: the JSON bytes
+3. Call the writer's write method, passing ctx and the message
+4. Return whatever error it gives you, unchanged</code></pre>
+<div class="question">
+  <strong class="label">Question to answer yourself</strong>
+  <code>kafka.Message.Key</code> expects <code>[]byte</code>. <code>session_id</code> on your struct is a <code>string</code>. What's the one-line conversion?
+</div>
+<div class="why">
+  <strong class="label">Why key by session_id</strong>
+  Kafka only guarantees message ordering <em>within a partition</em>, not across the whole topic. ADR-0004 chose to partition <code>click-events</code> by <code>session_id</code> specifically so that all events from one user's session land in the same partition and are consumed in the order they happened — e.g. <code>page_view</code> before <code>click</code> before <code>scroll</code> for the same session. If you left the key empty (or used something else, like <code>event_id</code>), kafka-go would round-robin messages across partitions and same-session events could arrive at the worker out of order. This also sets up #007 and #009's dedup story — same key, same partition, predictable ordering for whatever reconstructs a session later.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 4 — Wire it into <code>cmd/api/main.go</code></h2>
+<p>Currently you construct <code>StubPublisher{}</code> somewhere and pass it to your handler setup. Replace that call with <code>NewKafkaPublisher(...)</code>.</p>
+<p>Decide now, don't defer it: where do the broker address (<code>localhost:9094</code>, from #005's compose file) and topic name (<code>click-events</code>) come from? Options, cheapest to most robust:</p>
+<ul>
+  <li>hardcoded string literals in <code>main.go</code></li>
+  <li>package-level <code>const</code></li>
+  <li>read from an environment variable with a sane default</li>
+</ul>
+<p>Any of the three is acceptable for this issue — just be able to explain your choice when it's reviewed.</p>
+<div class="why">
+  <strong class="label">Why this isn't a throwaway detail</strong>
+  #005's changelog records a real incident on this exact project — a Kafka listener configured with the wrong address (bind vs. advertise) looked fine until a client actually tried to connect from outside the Docker network. Broker address handling is a recurring place bugs hide precisely because a typo or wrong host still compiles and often even starts up cleanly; it just fails (or silently no-ops) the moment something tries to use it. Whichever option you pick, the important part is that it's a single, findable place — not the same string typed in two files that can drift out of sync.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 5 — Handle the failure path in <code>handler.go</code></h2>
+<p>Find where <code>Publish</code> (or your <code>EventPublisher</code> interface call) is invoked in <code>ServeEvents</code>. Right now, what does it do if <code>Publish</code> returns a non-nil error? Read that line carefully.</p>
+<p>The acceptance criteria says a publish failure must produce <strong>503</strong>, not <code>500</code> or a silent success. Check: does the current code path already do that, or does it need a change? If it needs a change, you already have <code>writeError</code> from #004 — should this envelope through it, or stay plain-text like the existing 503? (Flagged as an unresolved question in the #004 changelog — worth a look before deciding.)</p>
+<div class="why">
+  <strong class="label">Why 503 specifically, not 500</strong>
+  These two codes mean different things to an HTTP client. <code>500</code> says "something is broken, don't bother retrying the same way." <code>503</code> says "the service is temporarily unavailable — retry later, possibly with backoff." A Kafka broker being briefly unreachable is exactly the "temporarily unavailable" case, and #003's acceptance criteria already anticipated this. It also matters beyond this issue: #012 (the health-check endpoint, still Todo) is specified to report <code>degraded</code> precisely when the producer can't reach Kafka — so getting the failure signal right here is what that later issue will build on.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 6 — Prove it, don't assume it</h2>
+<p>Once it builds:</p>
+<ol>
+  <li><code>docker compose up</code> (Kafka from #005)</li>
+  <li>Start your API</li>
+  <li>In one terminal: <code>docker exec -it &lt;kafka-container&gt; /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic click-events</code></li>
+  <li>In another: <code>curl</code> a valid batch to <code>POST /v1/events</code></li>
+  <li><strong>Confirm the message shows up in the consumer terminal</strong> — not just that curl returned <code>202</code>. A <code>202</code> with nothing actually published is exactly the kind of "green over broken" bug that's bitten this project before (see the #005 changelog).</li>
+  <li>Then kill Kafka (<code>docker compose stop kafka</code> or similar) and re-curl — confirm you get <code>503</code>, not a hang or a <code>500</code>.</li>
+</ol>
+<div class="why">
+  <strong class="label">Why this step exists at all</strong>
+  This project has a documented pattern of code that <em>looked</em> done — compiled, ran, returned the expected status code — while doing the wrong thing underneath (see the #004 and #005 changelog entries: a JSON field silently dropped, a Compose script that ran <code>set</code> and created nothing, both invisible from the outside). "Restated lesson, now fourth time this project: check the thing you care about, never its proxy." A <code>202</code> from curl is a proxy; a message actually landing in the consumer is the thing itself.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 7 — Self-check against the acceptance criteria</h2>
+<p>Before requesting review, walk #006's criteria in <code>TRACKER.md</code> one by one and confirm each in your own words:</p>
+<ul class="checklist">
+  <li><input type="checkbox" id="c1"><label for="c1">separate message per event, keyed by <code>session_id</code></label></li>
+  <li><input type="checkbox" id="c2"><label for="c2"><code>acks=all</code></label></li>
+  <li><input type="checkbox" id="c3"><label for="c3">synchronous, before <code>202</code></label></li>
+  <li><input type="checkbox" id="c4"><label for="c4">broker-down → <code>503</code></label></li>
+  <li><input type="checkbox" id="c5"><label for="c5">visible in <code>kafka-console-consumer</code></label></li>
+</ul>
+<p>Bring the diff plus answers to the two "questions to answer yourself" above for review — that's usually where the interesting bugs hide.</p>
+
+<footer>
+  CustomerAnalytics · SDEV mentorship guide · generated from <code>006-kafka-producer.md</code>
+</footer>
+
+</body>
+</html>

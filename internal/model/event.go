@@ -15,13 +15,13 @@ const (
 )
 
 type ClickEvent struct {
-	EventID    string     `json:"event_id"`
-	Type       EventType  `json:"type"`
-	ElementID  string     `json:"element_id,omitempty"`
-	PageURL    string     `json:"page_url"`
-	SessionID  string     `json:"session_id"`
-	OccurredAt time.Time  `json:"occurred_at"`
-	ReceivedAt *time.Time `json:"received_at,omitempty"`
+	EventID    string    `json:"event_id"`
+	Type       EventType `json:"type"`
+	ElementID  string    `json:"element_id,omitempty"`
+	PageURL    string    `json:"page_url"`
+	SessionID  string    `json:"session_id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	ReceivedAt time.Time `json:"received_at,omitzero"` //omitzero checks for zero time. omitempty does not
 }
 
 func (t EventType) Valid() bool {
