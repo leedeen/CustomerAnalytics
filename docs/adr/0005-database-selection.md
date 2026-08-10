@@ -1,7 +1,7 @@
 # ADR-0005: Database engine selection
 
-**Status:** **Proposed** — to be ratified in issue `#008` (`docs/db-decision.md`)
-**Date:** 2026-06-25
+**Status:** ✅ **Accepted** — ratified 2026-08-10 in `#008`, recorded in [db-decision.md](../db-decision.md)
+**Date:** 2026-06-25 (proposed) · 2026-08-10 (accepted)
 **Deciders:** SA proposes; junior dev + PM ratify
 
 ## Context
@@ -33,5 +33,7 @@ This is the classic **OLTP vs OLAP** tension, and the most consequential storage
 - **SQLite** — delightfully simple, zero-ops, but single-writer and not built for a concurrent server workload. Rejected as too small for a real pipeline (fine only for throwaway experiments).
 - **A NoSQL store (e.g. MongoDB/Cassandra)** — Cassandra suits high-volume writes, but we'd lose SQL's easy ad-hoc analytics and add operational complexity comparable to Kafka's. Not justified at our scale.
 
-## To ratify (#008)
-Confirm Postgres (or override with justification), then capture the final call in `docs/db-decision.md` and flip this ADR to **Accepted**.
+## Ratified (#008) — 2026-08-10
+Postgres **confirmed, no override.** The full record, including the honest acknowledgement that ClickHouse is the technically better fit for this workload and that we chose otherwise for learning-curve reasons, is in [db-decision.md](../db-decision.md).
+
+**Revisit triggers** are listed there — analytical queries getting slow, sustained writes approaching the NFR ceiling, row counts in the hundreds of millions, or the [§8 "10× scale"](../system-design.md#8-what-changes-at-10-scale) review. ClickHouse stays the named migration target: the reason it was rejected **expires with experience**, unlike a technical disqualification.
