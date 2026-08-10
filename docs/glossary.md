@@ -31,4 +31,22 @@ Plain-language definitions of terms used across the design docs, in the context 
 | **Graceful shutdown** | Finishing in-flight work (and committing offsets) before exiting, instead of dropping it. Tracked in `#010`. |
 | **NFR** | *Non-Functional Requirement* — a "how well" requirement (speed, reliability) vs a "what" requirement. See [non-functional-requirements.md](non-functional-requirements.md). |
 | **ADR** | *Architecture Decision Record* — a short doc capturing one decision and why. See [adr/](adr/). |
-| **acks=all** | A Kafka producer setting: wait until all in-sync replicas confirm the write before considering it done. Maximum durability; we use it for the `202` promise. |
+| **acks=all** | A Kafka producer setting: wait until all in-sync replicas confirm the write before considering it done. Maximum durability; we use it for the `202` promise. ⚠️ At replication-factor 1 (our local setup) it is **behaviourally identical** to `acks=1` — there is only one replica to wait for. Verified by code inspection in `#006`, not by experiment. |
+
+## Kafka operations vocabulary
+
+Terms you meet when running or debugging the broker rather than designing against it. All of these came up verifying `#006`.
+
+| Term | Meaning here |
+|------|--------------|
+| **Bootstrap server** | The address a client connects to *first*, just to ask "who leads which partition?" The broker replies with its **advertised** addresses, and the client then talks to those. This is why a wrong advertised address fails on the *second* connection, not the first. |
+| **Listener** | A port the broker accepts connections on. We run three: `INTERNAL` (9092, in-network), `EXTERNAL` (9094, from the WSL host), `CONTROLLER` (9093, cluster-internal, never published). |
+| **Bind vs. advertise** | The **bind** address is where the broker *listens* (`0.0.0.0` — all interfaces). The **advertised** address is what it *tells clients to call back on*. One address cannot serve clients in two network locations, which is the whole reason for three listeners. See `#005`. |
+| **Replication factor (RF)** | How many copies of each partition exist across brokers. Ours is **1** — single broker, no redundancy. Fine for local dev, unacceptable in production. |
+| **ISR (in-sync replicas)** | The replicas currently caught up with the partition leader. `kafka-topics.sh --describe` prints it as a list of **broker IDs**, not a count — `Isr: 1` means "broker 1", not "one replica". |
+| **min.insync.replicas** | The minimum ISR count required for an `acks=all` write to succeed. Only consulted when `acks=all`; `acks=1` ignores it entirely. |
+| **CreateTime / LogAppendTime** | The topic's `message.timestamp.type`. **`CreateTime`** (the default, and ours) stores the timestamp the *producer* set. `LogAppendTime` makes the broker overwrite it with its own clock. Matters because the broker uses this timestamp for retention and log rolling — see [data-model.md §4](data-model.md). |
+| **Retention** | How long Kafka keeps messages before deleting them, decided per log segment using message **timestamps**. This is why the envelope timestamp must not come from a client clock. |
+| **Dynamic config** | A broker/topic setting changed at runtime via `kafka-configs.sh`, no restart needed. It **overrides** the default and persists. `--describe` shows overrides only — an empty `Configs:` means "all defaults". |
+| **Backoff** | Waiting progressively longer between retries. Our client library defaults to 10 attempts with `attempt² × 100 ms` (capped at 1 s), which is where the ~7.4 s broker-down `503` comes from. |
+| **Poison pill** | A message a consumer cannot process (malformed, wrong schema). Our topic contains a few by accident — useful test data for `#007`'s error handling. |

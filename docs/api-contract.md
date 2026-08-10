@@ -88,13 +88,21 @@ Liveness/readiness probe (tracked by `#012`).
 | `200 OK` | `{ "status": "ok" }` | The service is up and can reach Kafka. |
 | `503 Service Unavailable` | `{ "status": "degraded" }` | Kafka is unreachable — a load balancer should stop sending traffic here. |
 
-## 5. Try it with curl (once #003 is built)
+## 5. Try it with curl
+
+Live since `#006` — the full path (API → Kafka) is implemented and verified. For the end-to-end procedure with a consumer attached, see [sdev-guides/kafka-testing-runbook.md](sdev-guides/kafka-testing-runbook.md).
 
 ```bash
 curl -i -X POST http://localhost:8080/v1/events \
   -H 'Content-Type: application/json' \
   -d '[{"event_id":"5f9c2b7e-3a1d-4e8b-9c6a-2f0d4b8e1a37","type":"click","page_url":"https://x.test/","session_id":"sess_abc123","occurred_at":"2026-06-25T14:03:09Z"}]'
 ```
+
+> ⚠️ **A `202` alone proves nothing.** The response looks identical whether the event reached Kafka or a stub swallowed it. Confirm the message in `kafka-console-consumer` — see the runbook.
+
+### 5.1 Observed behaviour when the broker is down
+
+Verified in `#006`: the handler returns `503` as specified — but takes **~7.4 seconds** to do so. That is the client library retrying (10 attempts with quadratic backoff) *underneath* your request, and it blows the p99 target in [non-functional-requirements.md §3.2](non-functional-requirements.md). The `503` is still correct; only the latency is wrong. `#012` owns the fix, since a health probe that answers in 7 seconds is a health probe a load balancer has already given up on.
 
 ## 6. Versioning & change policy
 - **Non-breaking** changes (adding an *optional* field, adding a new `type`) can ship within `/v1`.

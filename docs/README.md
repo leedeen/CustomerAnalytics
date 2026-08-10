@@ -17,6 +17,19 @@ Read these top to bottom. Each one assumes you've read the one above it.
 | 5 | [adr/](adr/) | Why did we choose X over Y? (the decision log) | ✅ Living |
 | — | [glossary.md](glossary.md) | What does this word mean? (reference, read any time) | ✅ Reference |
 | — | [ingest-endpoint-design.md](ingest-endpoint-design.md) | How is the `POST /v1/events` handler structured? (design ref for #003) | ✅ Stable |
+| — | [ingest-validation-design.md](ingest-validation-design.md) | Where does validation live, and why two passes? (design ref for #004) | ✅ Stable |
+| — | [sdev-guides/](sdev-guides/) | How do I build/test this? (SDEV notes — see boundary below) | 🔧 Working notes |
+
+## SA docs vs. SDEV guides
+
+Two folders, two different jobs — don't confuse them:
+
+- **`docs/*.md` + `docs/adr/`** answer ***why*** — design, decisions, trade-offs. Owned by the SA. Long-lived; changed by writing a new ADR, never by silently rewriting.
+- **`docs/sdev-guides/`** answers ***how do I build and check this*** — checklists, commands, skeletons. Owned by the SDEV. Two kinds live there:
+  - **Per-issue guides** (e.g. `006-kafka-producer.md`) — scaffolding, deliberately disposable once their issue closes. Kept as a learning record, not as truth.
+  - **[kafka-testing-runbook.md](sdev-guides/kafka-testing-runbook.md)** — **living**. The commands for proving the pipeline actually moves bytes. Read it before verifying any issue from `#007` on.
+
+If an SA doc and an SDEV guide disagree, the SA doc wins and the guide is stale — say so.
 
 ## How these documents relate
 

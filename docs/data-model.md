@@ -1,6 +1,6 @@
 # Data Model — CustomerAnalytics
 
-**Status:** Stable · **Owner:** Solution Architect · **Last updated:** 2026-06-25
+**Status:** Stable · **Owner:** Solution Architect · **Last updated:** 2026-08-06 (§4 completed from #006's implementation)
 
 ## 1. Purpose
 
@@ -53,8 +53,23 @@ The API accepts a **batch** — a JSON array of events — per [api-contract.md]
 | **Topic** | `click-events` | Single topic for all event types in v1. |
 | **Key** | `session_id` | Guarantees all events of one session land in one partition, preserving order. See [ADR-0004](adr/0004-kafka-as-broker.md). |
 | **Value** | The single event, serialised as JSON (with `received_at` now filled in) | One event per message keeps the worker simple. |
+| **Timestamp** | `received_at` — **never `occurred_at`** | Kafka messages carry their own timestamp in the envelope, separate from the JSON payload. Under the default `message.timestamp.type=CreateTime` the broker stores whatever the *producer* sends, and it drives **retention, log rolling, and time-based seeking**. `occurred_at` is a client value — a skewed or spoofed clock would then be steering broker-side data lifecycle. Same trust boundary as §2.1, one layer down. |
 
 > Design note: the API receives a *batch* but publishes *individual* messages, one per event. The batch is a transport optimisation for the browser; Kafka works in single events so each can be partitioned by its own `session_id`.
+
+> Design note: every event in one POST shares a **single** `received_at`, stamped once per request. One request, one receipt time — this is deliberate, not a rounding artefact.
+
+### 4.1 Timestamp precision differs by layer ⚠️
+
+The same instant is stored at three different precisions as it moves through the system:
+
+| Layer | Precision | Example |
+|-------|-----------|---------|
+| JSON payload (wire + Kafka `Value`) | **nanoseconds** | `2026-08-05T15:50:14.560795414Z` |
+| Kafka envelope timestamp | **milliseconds** | `CreateTime:1785945014560` |
+| `timestamptz` (planned, #009) | **microseconds** | `2026-08-05 15:50:14.560795+00` |
+
+Truncation is silent at each step. **Do not write exact-equality assertions on timestamps across layers** — a value round-tripped through Kafka's envelope or the database will not equal the one that went in. Relevant to `#009` and `#013`.
 
 ## 5. As a database row (logical schema)
 
@@ -101,6 +116,8 @@ These belong in the Ingest API's validation step:
 - `type` is one of the allowed enum values.
 - `occurred_at` parses as RFC 3339.
 - Reject (don't fix) anything that fails — return `400` with a message saying which event/field. See [api-contract.md](api-contract.md).
+
+> **Known gap (v1, deliberate):** these rules check `occurred_at` for *presence and format*, never for **plausibility**. An event claiming to have occurred in 1998 or ten minutes in the future is accepted. Harmless today because §4 keeps `occurred_at` out of the Kafka envelope, so it steers nothing broker-side — it is only ever payload data. Becomes a real problem the day anything time-sensitive keys off it. Tracked as `#D08`.
 
 ## 7. Open questions
 1. **PII:** `page_url` query strings can contain emails, tokens, etc. Do we strip/redact query params at ingest? Strong candidate for a privacy requirement.

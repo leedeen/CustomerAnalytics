@@ -3,6 +3,17 @@
 **Role:** SDEV mentorship notes, not an architecture doc — see the boundary note below.
 **Issue:** [`#006`](../../TRACKER.md) · **Design ref:** [ADR-0003](../adr/0003-queue-based-decoupling.md), [ADR-0004](../adr/0004-kafka-as-broker.md), [ADR-0006](../adr/0006-kafka-client-library.md)
 
+> ## ✅ CLOSED — `#006` was completed and graded **A** on 2026-08-06
+>
+> Kept as a learning record, **not as current truth**. Two things it says are now settled, and one it got wrong:
+> - **Step 4 (config):** landed as `KAFKA_BROKERS` env var (default `localhost:9094`) + `ingest.TopicEvents` const. Broker address varies per environment ⇒ an input; topic name never varies ⇒ part of the program.
+> - **Step 5 (503):** the existing path was already correct. The plain-text (non-envelope) `503` remains an open `SA:` question.
+> - **Step 6 was under-specified:** it never told you to print message **keys**, so following it exactly leaves the `session_id` criterion unproven. Use **[kafka-testing-runbook.md](kafka-testing-runbook.md)** instead — it supersedes this section and is maintained.
+>
+> For what actually happened, including the nine-round `omitempty`/`omitzero` detour, see `#006`'s changelog in [`TRACKER.md`](../../TRACKER.md).
+
+---
+
 > This is a checklist and set of skeletons for implementing #006, not a design document — it belongs to the *how do I build this* question, not the *why did we choose this* question that `docs/adr/` and the rest of `docs/` answer (see [`docs/README.md`](../README.md) on document ownership). It'll go stale once #006 closes; that's fine, it's scaffolding, not the source of truth. No working implementation code appears below on purpose — you write every line, this just marks the path and asks the questions worth pausing on.
 
 ---
