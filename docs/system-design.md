@@ -64,9 +64,9 @@ flowchart LR
 
 | Component | Responsibility | Explicitly NOT responsible for | Tracker |
 |-----------|----------------|-------------------------------|---------|
-| **Ingest API** | Accept HTTP batches, validate them, publish to Kafka, return a status code fast. | Storing data, business logic, retries to the DB. | #003 #004 #006 |
-| **Kafka (broker)** | Durably buffer events between ingest and worker; absorb bursts; preserve per-session order. | Transforming or validating data. | #005 |
-| **Worker** | Consume events at a controlled pace, write them to the DB, commit offsets, shut down gracefully. | Talking to browsers; it never sees HTTP. | #007 #009 #010 |
+| **Ingest API** | Accept HTTP batches, validate them, publish to Kafka, return a status code fast. | Storing data, business logic, retries to the DB. | #003 ✅ #004 ✅ #006 ✅ |
+| **Kafka (broker)** | Durably buffer events between ingest and worker; absorb bursts; preserve per-session order. | Transforming or validating data. | #005 ✅ |
+| **Worker** | Consume events at a controlled pace, write them to the DB, commit offsets, shut down gracefully. | Talking to browsers; it never sees HTTP. | #007 ✅ #009 #010 |
 | **Database** | Durable long-term storage of events for later analysis. | Rate-limiting or buffering — that's the queue's job. | #008 #009 |
 
 **The key idea:** the Ingest API and the Worker never talk to each other directly. Kafka sits between them as a shock absorber. The API can accept a 10,000-event burst in one second; the worker keeps draining at, say, 1,000/sec without the database ever feeling the spike.

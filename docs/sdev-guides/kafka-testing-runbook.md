@@ -207,7 +207,72 @@ ps -eo pid,lstart,cmd | grep api    # when it started
 
 ---
 
-## 10. What you cannot prove locally
+## 10. Verifying the worker (consumer side)
+
+Added after `#007`. These are the three tests that actually prove a consumer works; the first two need more than one run, which is why they get skipped.
+
+### 10.1 Inspect the consumer group — the tool we should have used sooner
+
+```bash
+docker exec broker /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --list
+
+docker exec broker /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe \
+  --group customer-analytics-worker-group
+```
+
+`--describe` prints one row per partition:
+
+| Column | Read it as |
+|---|---|
+| `CURRENT-OFFSET` | your committed bookmark |
+| `LOG-END-OFFSET` | how far the topic goes |
+| `LAG` | the gap — how far behind you are |
+| `CONSUMER-ID` / `HOST` | **which instance owns this partition** |
+
+This is the direct read of everything the tests below infer. If `CURRENT-OFFSET` doesn't advance, your commits aren't landing. If `LAG` grows, the worker can't keep up (see NFR §3.1). With two instances running, the `CONSUMER-ID` column *shows you the partition split* without needing to compare terminals.
+
+### 10.2 Consumer-group split (needs two instances)
+
+```bash
+go run ./cmd/worker      # terminal A
+go run ./cmd/worker      # terminal B, ~5s later — Kafka rebalances
+```
+
+Send a batch of 3 events across 2 sessions with **fresh** `event_id`s. The events must **split** across terminals with zero overlap. Both terminals showing all three means they aren't sharing a group and the criterion fails.
+
+Expect terminal A to pause briefly when B joins — that's the rebalance.
+
+⚠️ **Capped at the partition count.** `click-events` has 3 partitions, so a 4th instance sits idle. That's why `#005` provisioned 3.
+
+### 10.3 Offsets survive a restart
+
+```
+Ctrl+C all workers  →  start one  →  watch the first few seconds
+```
+
+- **Quiet at "Waiting for events..."** → commits are landing ✅
+- **Old messages replay** → they aren't ❌
+
+You don't need to send anything; the silence *is* the result. A fresh group ID reads from the oldest offset (`StartOffset` default), which is what a broken-commit run looks like — don't confuse the two.
+
+This is the mechanism `#010` assumes exists. **A bookmark you haven't closed and reopened the book on is a bookmark you haven't verified.**
+
+### 10.4 Error branches — the topic already has fixtures
+
+`click-events` contains junk from earlier testing, and it exercises *two different* paths:
+
+| Message | Fails at | Branch |
+|---|---|---|
+| `sdasda` (raw text) | `json.Unmarshal` | unmarshal error — logs partition/offset/raw |
+| `{"probe":"…"}` | **valid JSON**, decodes to a zero-value event | `Validate()` — handler error |
+
+**Malformed bytes and well-formed-but-wrong are different failure classes.** Confirm both branches fire; `#009` will need to treat them differently.
+
+---
+
+## 11. What you cannot prove locally
 
 Be honest in changelogs about which criteria are *observed* and which are *inspected*:
 
@@ -217,6 +282,9 @@ Be honest in changelogs about which criteria are *observed* and which are *inspe
 | keyed by `session_id` | ✅ `print.key=true` |
 | broker down → `503` | ✅ `compose stop broker` |
 | publish is synchronous | ✅ implied by the `503` |
+| consumer group splits partitions | ✅ two instances, §10.2 |
+| offsets actually commit | ✅ restart, §10.3 |
+| clean shutdown vs. crash are distinguishable | ✅ `Ctrl+C` → no `[FATAL]`; broker down → `[FATAL]`, exit 1 |
 | **`acks=all` in effect** | ❌ **not at RF=1** — `acks=all` and `acks=1` behave identically with one replica. The `min.insync.replicas=2` experiment came back inconclusive in `#006`. Verify by tracing the setting to the wire and say so. |
 
 A criterion verified by inspection is fine. A criterion verified by inspection and *recorded as observed* is a lie that outlives you.

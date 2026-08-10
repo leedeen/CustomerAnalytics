@@ -4,6 +4,18 @@
 **Design ref:** [ADR-0003](../adr/0003-queue-based-decoupling.md), [ADR-0004](../adr/0004-kafka-as-broker.md), [glossary.md](../glossary.md)
 **Verify with:** [kafka-testing-runbook.md](kafka-testing-runbook.md)
 
+> ## ✅ CLOSED — `#007` completed and graded **A−** on 2026-08-10
+>
+> Kept as a learning record, **not** current truth. All four decisions below were made before any code and all held up. What the guide didn't anticipate:
+> - **`log.Fatalf` skips deferred functions** (`os.Exit` doesn't unwind the stack), so the first `main` leaked the reader on every error path. Fixed with the `run() error` pattern — `main` does nothing but call it and exit on the result.
+> - **`io.EOF`** is how `FetchMessage` reports a closed reader; it needs to be a *third* clean-exit case alongside `context.Canceled`, not folded into either.
+> - **`MaxBytes` is not a log limit.** It caps the broker's fetch batch, and kafka-go's docs warn the broker *truncates messages* to satisfy it. Cap the log at the `log.Printf`.
+> - `signal.NotifyContext` landed here, which is **`#010`'s cancellation half** — don't double-count it.
+>
+> For the full account including the three "make the symptom disappear" rounds, see `#007`'s changelog in [`TRACKER.md`](../../TRACKER.md). Verification lives in [kafka-testing-runbook.md](kafka-testing-runbook.md).
+
+---
+
 > Scaffolding, like `006-kafka-producer.md` — disposable once the issue closes. No working implementation code below on purpose. This marks the path and flags the questions worth stopping on.
 >
 > `#006`'s guide had a real defect: its verification step never told you to print message keys, so following it exactly left a criterion unproven. Verification for this issue lives in the **runbook**, which is maintained.

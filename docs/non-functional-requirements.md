@@ -42,6 +42,16 @@ Functional requirements say *what* the system does ("accept click events"). **No
 - Every component must scale **horizontally** (add more copies), not just **vertically** (bigger machine).
 - *Design implication:* the Ingest API holds no per-user state between requests (stateless), so we can run many copies behind a load balancer. The worker scales as a Kafka consumer group.
 
+> **⚠️ The worker's ceiling is real and currently low** (measured against the implementation from `#007`). `Run` calls the handler **synchronously, one message at a time**, so a single instance does `1 / handler_latency` events per second. Instances scale that linearly — but only **up to the partition count**, which is **3**. A 4th instance sits idle.
+>
+> ```
+> max throughput ≈ 3 × (1 / handler_latency)
+> ```
+>
+> Today the handler is a `log.Printf`, so §3.1's 1,000 events/sec is trivially met. **`#009` replaces it with a database round-trip** (realistically 1–5 ms), which puts a single instance at roughly 200–1,000 events/sec. Three instances clear the sustained target; nothing clears the 10,000/sec burst — which is fine, because that's exactly what the queue is for (§3.1).
+>
+> Three levers, in the order to reach for them: **more instances** (capped at 3 partitions — raise the partition count to go further), **batch inside the handler** (amortise the round-trip), and **concurrency inside one worker** — which **breaks per-session ordering** unless sharded by key. [ADR-0004](adr/0004-kafka-as-broker.md) bought that ordering deliberately; don't spend it casually. See also *high-water mark* in [glossary.md](glossary.md) — concurrent processing within a partition makes offset commits unsafe.
+
 ### 3.6 Consistency
 - **Eventual consistency is acceptable.** An event is queryable seconds after the click, not instantly.
 - **At-least-once**, not exactly-once: duplicates are possible and handled at read time via `event_id`.
