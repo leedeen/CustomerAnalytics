@@ -10,8 +10,6 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
-const TopicEvents = "click-events"
-
 type EventPublisher interface {
 	Publish(ctx context.Context, e model.ClickEvent) error
 }

@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const TopicEvents = "click-events"
+
 type EventType string
 
 const (

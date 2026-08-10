@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/leedeen01/CustomerAnalytics/internal/ingest"
+	"github.com/leedeen01/CustomerAnalytics/internal/model"
 )
 
 func main() {
@@ -16,7 +17,7 @@ func main() {
 	}
 	brokers := strings.Split(brokerEnv, ",")
 
-	topic := ingest.TopicEvents
+	topic := model.TopicEvents
 
 	log.Printf("Starting ingest server... Target brokers: %v, Topic: %s", brokers, topic)
 	pub := ingest.NewKafkaPublisher(brokers, topic)
