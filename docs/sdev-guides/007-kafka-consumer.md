@@ -28,6 +28,16 @@ The topic name isn't a fact about the ingest handler. It's the contract *between
 
 **Decide before you write anything else**, because the same question is about to arrive twice more: the consumer group ID, and the `EventConsumer` interface. If those three end up in three different packages, that's the answer telling you it wanted its own home all along.
 
+> ### ✅ Decided (2026-08-10): **`internal/model`** — done, `model.TopicEvents`
+>
+> **Why:** count the import edges. The worker must import `model` anyway to unmarshal into `ClickEvent`, so this adds **zero new packages and zero new dependency edges**. `internal/events` would cost one of each for two constants. And [data-model.md](../data-model.md) is titled *"what a click event is at every stage of its life"* — §4 already puts Topic/Key/Value/Timestamp alongside the field table, so the design doc had made this call before we asked.
+>
+> **Half the question dissolved first:** the *interfaces* were never part of it. Go's idiom is to **define an interface where it's consumed, not where it's implemented** — a type satisfies an interface implicitly, so the implementer never needs to see it; only the caller does. `EventPublisher` therefore stays in `internal/ingest` where the handler uses it, and `EventConsumer` belongs with the code that calls `Run`. A shared "interfaces package" is a recognised Go smell (it's the Java/C# habit) and it couples every implementer to a package none of them need. Once the interfaces are excluded, `internal/events` would have held two strings.
+>
+> **Reversible**, and cheap — `git mv` scale, compiler finds every reference. **Revisit when a *second topic* appears**, not on a hunch: transport topology inside the domain model is a smell at larger scale, just not at this one.
+>
+> ⚠️ Watch for this when the group ID lands in Step 4: two transport constants floating above `EventType` in a domain-model file. Either group them in one `const` block with a comment naming them as the Kafka mapping, or take it as the signal `internal/events` has finally earned its keep.
+
 ---
 
 ## Step 1 — Design the `EventConsumer` interface
@@ -89,6 +99,30 @@ Then find the two read methods. They look interchangeable and are not:
 
 Read the doc comments on both. Don't guess.
 
+> ### ✅ Decided (2026-08-10): **`FetchMessage` + `CommitMessages`**
+>
+> `GroupID` still goes in the `ReaderConfig` — consumer groups are unaffected. Only the *commit* moves into our hands.
+>
+> **Why not `ReadMessage`:** the kafka-go docs state plainly that *"ReadMessage automatically commits offsets when using consumer groups."* Automatic means it commits **before `handle` has run**. Step 1 committed us to "commit only after `handle` succeeds" — incompatible. With `ReadMessage`, a crash mid-`handle` leaves the offset committed, the message marked done, and it is never redelivered. That is **data loss**, and it breaks the at-least-once guarantee [ADR-0003](../adr/0003-queue-based-decoupling.md) bought.
+>
+> The counterpart is documented at `reader.go:813`: *"FetchMessage does not commit offsets automatically when using consumer groups. Use CommitMessages to commit the offset."*
+>
+> #### ⚠️ Offsets are a high-water mark, not a set of ticks
+>
+> From `CommitMessages`' doc comment (`reader.go:870`): Kafka tracks **a single offset per partition**, so *"the highest message offset passed to CommitMessages will cause all previous messages to be committed."*
+>
+> Committing offset 100 marks 0–99 done as well — whether or not you actually processed them. Harmless for us because `Run` is strictly sequential within a partition. **Know why you're safe rather than being safe by accident:** the day anyone adds concurrency inside a partition (one of the throughput levers), this becomes a silent data-loss bug. It is also why [ADR-0004](../adr/0004-kafka-as-broker.md)'s per-session ordering and this commit model reinforce each other.
+>
+> #### Why `GroupID` disables `Lag`, `Offset`, `SetOffset`
+>
+> Those limitations in the kafka-go README aren't arbitrary: under a consumer group **the broker owns your position, not you**. That's the trade for automatic partition assignment across instances. Nothing to work around — it's what "consumer group" means.
+
+### 2.1 Cancellation has to reach the loop
+
+The fetch call takes a `ctx`. When that ctx is cancelled it returns an error — and you must tell **that** apart from a genuine read failure, because one means "shut down cleanly, return `nil`" and the other means "something is broken."
+
+`errors.Is` is the tool. Work out which error value to compare against before you write the loop; getting it wrong means Ctrl+C logs a scary failure instead of stopping quietly, which is exactly the bug Step 1's return contract exists to prevent.
+
 ---
 
 ## Step 3 — Deserialise, and survive a bad message
@@ -131,6 +165,78 @@ groupID  ← ?
 
 Log the resolved config at startup, same as the API. That line has already earned its keep once.
 
+### 4.1 What a group ID is — and is *not* ⚠️
+
+Easy to confuse with `session_id`. They are not the same kind of thing:
+
+| | Identifies | Scope |
+|---|---|---|
+| `session_id` (partition key) | one user's browsing session | **per event** — it's data |
+| **Group ID** | your fleet of worker processes | **per deployment** — it's a name |
+
+A group ID is a **fixed string naming your worker team** — something like `click-events-worker`. Every instance uses the **same** one; that's what makes them a group. It contains no per-user, per-request, or per-time information.
+
+Kafka uses it for exactly two jobs:
+
+1. **Splitting partitions.** Three instances sharing one group ID over three partitions → one partition each. Different group IDs → Kafka treats them as unrelated readers and **each gets every message**. (That's what Step 5's two-instance test distinguishes.)
+2. **Remembering your place.** Committed offsets are stored under the key **(group ID, topic, partition)**. The group ID is the filing label for your bookmark.
+
+**Why a dynamic group ID would be catastrophic:** if it contained a timestamp or user ID, Kafka would look up offsets for a group name it has never seen. There's no bookmark under that label — so every restart replays the whole topic or skips everything, never resuming where you actually stopped. **`#010`'s offset-commit work would be pointless**: careful bookmarks written into a book you throw away each time.
+
+> **Analogy.** A group ID is a *team name on a shared task list*. Everyone on `night-shift-crew` splits the tasks, and the list records how far `night-shift-crew` got. If each worker invented a fresh team name every shift — `bob-tuesday-3pm` — nobody would know what had been done, and everyone would start from scratch. You wouldn't put a customer's name in your team name.
+
+Two practical notes: it appears in `kafka-consumer-groups.sh --list`, so pick something a stranger can read at 3am; and the escape hatch for later is that a *second, independent* consumer of `click-events` (say, an alerting service that needs its own copy of every message) uses a **different** group ID and gets its own offsets. One topic, many groups, each with their own bookmark.
+
+---
+
+## Step 4.5 — Layout and skeleton
+
+Mirror `internal/ingest/publisher.go` + `cmd/api/main.go`. One convention, not two.
+
+```
+internal/worker/consumer.go   ← EventConsumer + KafkaConsumer
+cmd/worker/main.go            ← wires it, supplies handle
+```
+
+Signatures only — bodies are yours:
+
+```go
+// internal/worker/consumer.go
+package worker
+
+type EventConsumer interface {
+    // Run blocks until ctx is cancelled, then returns nil.  ← write the real doc comment
+    Run(ctx context.Context, handle func(model.ClickEvent) error) error
+}
+
+type KafkaConsumer struct {
+    reader *kafka.Reader
+}
+
+func NewKafkaConsumer(brokers []string, topic, groupID string) *KafkaConsumer
+
+func (c *KafkaConsumer) Run(ctx context.Context, handle func(model.ClickEvent) error) error
+
+func (c *KafkaConsumer) Close() error
+```
+
+The loop, in pseudocode:
+
+```
+for {
+    FetchMessage(ctx)               ← does NOT commit; cancellation lands here
+    if ctx was cancelled            → return nil
+    unmarshal into model.ClickEvent
+    if unmarshal fails              → log (partition, offset, raw), CommitMessages, continue
+    if handle(event) returns error  → log, CommitMessages, continue    ← the #D09 seam
+    CommitMessages(ctx, msg)        ← only now is the message "done"
+}
+```
+
+Note every path ends in a commit — the log-and-skip policy (Step 3) means we always move forward. `#D09` changes what happens *before* the commit, not whether one occurs. `#009` is where a failed **DB write** must instead skip the commit so the message is redelivered; that's a different error class, as Step 3 warns.
+
+**Build order:** skeleton with empty bodies → `go build ./...` green → `NewKafkaConsumer` → `Run` → `main`. Get it compiling before any logic; a syntax error blinds every other Go tool (see [runbook §9](kafka-testing-runbook.md)).
+
 ---
 
 ## Step 5 — Prove it
@@ -153,6 +259,15 @@ Use [kafka-testing-runbook.md](kafka-testing-runbook.md) — §2 (bring the stac
 - [ ] logs each event to stdout
 - [ ] runs alongside the API without conflict
 
-Bring the diff plus your answers to the four decisions — placement (Step 0), interface shape (Step 1), commit mode (Step 2), poison-pill policy (Step 3). Those are where the review will actually be.
+### Decision status
+
+| # | Decision | State |
+|---|---|---|
+| 0 | Placement of shared Kafka vocabulary | ✅ `model.TopicEvents` |
+| 1 | `EventConsumer` shape + return contract | ✅ push; `Run` returns `nil` on cancellation |
+| 2 | Read method (auto- vs manual-commit) | ✅ `FetchMessage` + `CommitMessages` |
+| 3 | Poison-pill policy | ✅ log and skip; DLQ → `#D09` |
+
+Bring the diff plus your reasoning on all four. Those are where the review will actually be.
 
 **And remember `#006`'s lesson:** a criterion is closed when you've *seen* it, not when the code that should cause it compiles.
