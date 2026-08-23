@@ -64,7 +64,11 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./scripts/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      # Mount the directory, not the single file. A file bind-mount breaks the
+      # moment an editor replaces init.sql rather than modifying it in place —
+      # the container then refuses to start with a "no such file or directory"
+      # mount error until it is recreated.
+      - ./scripts:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test:
         [

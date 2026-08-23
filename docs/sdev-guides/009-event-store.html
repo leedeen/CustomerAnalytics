@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDEV Guide — #009: Write the DB writer (EventStore)</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2328;
+    --muted: #57606a;
+    --border: #d8dee4;
+    --code-bg: #f6f8fa;
+    --accent: #8250df;
+    --accent-bg: #faf5ff;
+    --why-border: #8250df;
+    --link: #0969da;
+    --checkbox-border: #8c959f;
+    --warn: #9a6700;
+    --warn-border: #d4a72c;
+    --warn-bg: #fff8c5;
+    --ok: #1a7f37;
+    --open: #57606a;
+    --open-bg: #eaeef2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1117;
+      --fg: #e6edf3;
+      --muted: #9198a1;
+      --border: #30363d;
+      --code-bg: #161b22;
+      --accent: #c297ff;
+      --accent-bg: #1a1224;
+      --why-border: #a371f7;
+      --link: #4493f8;
+      --checkbox-border: #6e7681;
+      --warn: #d29922;
+      --warn-border: #9e6a03;
+      --warn-bg: #221b09;
+      --ok: #3fb950;
+      --open: #9198a1;
+      --open-bg: #21262d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --border: #30363d;
+    --code-bg: #161b22;
+    --accent: #c297ff;
+    --accent-bg: #1a1224;
+    --why-border: #a371f7;
+    --link: #4493f8;
+    --checkbox-border: #6e7681;
+    --warn: #d29922;
+    --warn-border: #9e6a03;
+    --warn-bg: #221b09;
+    --ok: #3fb950;
+    --open: #9198a1;
+    --open-bg: #21262d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    line-height: 1.6;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 2.5rem 1.5rem 5rem;
+  }
+  h1 {
+    font-size: 1.6rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.75rem;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: 1.2rem;
+    margin-top: 2.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+    text-wrap: balance;
+  }
+  h2:first-of-type { border-top: none; padding-top: 0; }
+  h3 {
+    font-size: 1rem;
+    margin-top: 1.8rem;
+    margin-bottom: 0.4rem;
+    color: var(--fg);
+  }
+  .meta {
+    color: var(--muted);
+    font-size: 0.92rem;
+    margin: 0.2rem 0;
+  }
+  .meta strong { color: var(--fg); }
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  code {
+    font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    background: var(--code-bg);
+    padding: 0.15em 0.4em;
+    border-radius: 4px;
+    font-size: 0.88em;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem 1.1rem;
+    overflow-x: auto;
+    font-size: 0.88rem;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    font-size: 1em;
+  }
+  blockquote.scope-note {
+    margin: 1.25rem 0;
+    padding: 0.9rem 1.1rem;
+    border-left: 4px solid var(--muted);
+    background: var(--code-bg);
+    color: var(--muted);
+    border-radius: 0 6px 6px 0;
+    font-size: 0.94rem;
+  }
+  .why {
+    margin: 1rem 0 1.4rem;
+    padding: 0.9rem 1.1rem;
+    border-left: 4px solid var(--why-border);
+    background: var(--accent-bg);
+    border-radius: 0 6px 6px 0;
+    font-size: 0.94rem;
+  }
+  .why strong.label {
+    color: var(--accent);
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .question {
+    margin: 1rem 0;
+    padding: 0.85rem 1.1rem;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    font-size: 0.94rem;
+  }
+  .question strong.label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .question ol, .question ul { margin-bottom: 0; }
+  .warn {
+    margin: 1rem 0 1.4rem;
+    padding: 0.9rem 1.1rem;
+    border-left: 4px solid var(--warn-border);
+    background: var(--warn-bg);
+    border-radius: 0 6px 6px 0;
+    font-size: 0.94rem;
+  }
+  .warn strong.label {
+    color: var(--warn);
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .table-wrap { overflow-x: auto; margin: 1rem 0 1.4rem; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.92rem;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 0.5rem 0.7rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: var(--code-bg);
+    font-weight: 600;
+  }
+  .chip {
+    display: inline-block;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.1em 0.55em;
+    border-radius: 999px;
+    background: var(--open-bg);
+    color: var(--open);
+    letter-spacing: 0.02em;
+  }
+  .chip.done { color: var(--ok); }
+  ul, ol { padding-left: 1.4rem; }
+  li { margin: 0.25rem 0; }
+  ul.checklist { list-style: none; padding-left: 0; }
+  ul.checklist li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    margin: 0.4rem 0;
+  }
+  ul.checklist input[type="checkbox"] {
+    margin-top: 0.3rem;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--accent);
+    border-color: var(--checkbox-border);
+    flex: none;
+  }
+  .step-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 0;
+  }
+  footer {
+    margin-top: 3rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+</style>
+</head>
+<body>
+
+<h1>SDEV Guide — #009: Write the DB writer (EventStore)</h1>
+<p class="meta"><strong>Role:</strong> SDEV mentorship notes · <strong>Issue:</strong> <a href="../../TRACKER.md">#009</a> — Done 2026-08-23</p>
+<p class="meta"><strong>Design ref:</strong>
+  <a href="../data-model.md">data-model.md §5/§5.1</a>,
+  <a href="../adr/0003-queue-based-decoupling.md">ADR-0003</a> (at-least-once),
+  <a href="../adr/0005-database-selection.md">ADR-0005</a> (Postgres),
+  <a href="../adr/0007-no-orm-database-sql-pgx.md">ADR-0007</a> (no ORM)
+</p>
+<p class="meta"><strong>Verify with:</strong> <a href="kafka-testing-runbook.md">kafka-testing-runbook.md</a> §2/§5, plus the <code>psql</code> checks in <a href="008-postgres-setup.md">008-postgres-setup.md</a> Step 3</p>
+
+<div class="warn">
+  <strong class="label">✅ CLOSED — #009 completed 2026-08-23</strong>
+  Kept as a learning record, <strong>not</strong> current truth. All five decisions were resolved (see the table at the bottom); <a href="../../TRACKER.md">TRACKER.md</a> has the full account.
+  <br><br>
+  <strong>This guide describes the guided path, which was not the one taken.</strong> Partway through, the repo owner overrode <code>CLAUDE.md</code>'s "the junior writes all code" rule and asked Claude to implement #009–#013 directly. The steps below still describe how to build this yourself, and are preserved for that.
+  <br><br>
+  <strong>What it got right:</strong> Step 4.2's third question — does <code>FetchMessage</code> hand you the same message again, or the next one? It hands you the <strong>next</strong> one, so retryable failures had to retry the same message <em>in place</em>. Step 4.4's missing <code>ctx</code> was real, and was fixed here rather than deferred to #010.
+  <br><br>
+  <strong>What it missed:</strong> editing <code>scripts/init.sql</code> broke the Postgres container's <em>file</em> bind mount (fixed by mounting the directory); and <code>gofmt</code> silently rewrites a bare two-apostrophe sequence in a Go comment into a typographic quote.
+</div>
+
+<blockquote class="scope-note">
+Scaffolding, like the <code>006</code>/<code>007</code> guides — disposable once the issue closes. <strong>No working implementation code below on purpose.</strong> This marks the path and flags the questions worth stopping on.
+<br><br>
+This is the issue that closes the loop: <strong>HTTP → Kafka → worker → Postgres</strong>. After it, a <code>curl</code> produces a row you can <code>SELECT</code>.
+</blockquote>
+
+<h2>Step 0 — What's already decided (don't reopen these)</h2>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>Decision</th><th>Where</th><th>Status</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>PostgreSQL</td><td><a href="../adr/0005-database-selection.md">ADR-0005</a>, <a href="../db-decision.md">db-decision.md</a></td><td><span class="chip done">Accepted #008</span></td></tr>
+    <tr><td><code>database/sql</code> + <code>jackc/pgx/v5</code> via the <code>stdlib</code> adapter, <strong>no ORM</strong></td><td><a href="../adr/0007-no-orm-database-sql-pgx.md">ADR-0007</a></td><td><span class="chip done">Accepted #008</span></td></tr>
+    <tr><td>All DB access behind an <code>EventStore</code> interface</td><td>ADR-0007, tracker #009</td><td><span class="chip done">Accepted</span></td></tr>
+    <tr><td><code>INSERT … ON CONFLICT (event_id) DO NOTHING</code> as the dedup mechanism</td><td>ADR-0003, <a href="../data-model.md">data-model §5.1</a></td><td><span class="chip done">Proven by hand #008</span></td></tr>
+    <tr><td>Schema — 7 columns, PK, 2 indexes</td><td><a href="../../scripts/init.sql">scripts/init.sql</a></td><td><span class="chip done">Live</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p><code>pgx</code> is <strong>not in <code>go.mod</code> yet</strong> — #008 verified the connection from a throwaway script.</p>
+
+<pre><code>go get github.com/jackc/pgx/v5</code></pre>
+
+<div class="warn">
+  <strong class="label">⚠️ Order matters, and the obvious order is wrong</strong>
+  <code>go mod tidy</code> removes any requirement that no source file imports — so running it <em>now</em>, before the blank import exists, silently deletes the line <code>go get</code> just added. No error, no warning, <code>go.mod</code> back where it started. Another command that exits <code>0</code> while achieving nothing. Sequence it:
+  <pre><code>go get …                    → lands as `// indirect` (nothing imports it yet)
+write the blank import      → _ "github.com/jackc/pgx/v5/stdlib"
+go mod tidy                 → promotes it to a direct require</code></pre>
+</div>
+
+<p>Read the <code>require</code> block after each of those three steps — knowing which state you're in beats being surprised by it (#006). <code>go mod why &lt;module&gt;</code> tells you what's keeping something in there.</p>
+
+<div class="question">
+  <strong class="label">Question to answer yourself before you type it</strong>
+  The driver import is a <strong>blank import</strong>: <code>_ "…/pgx/v5/stdlib"</code>. What does <code>database/sql</code> do with a package you never reference? Go look at what <code>stdlib</code>'s <code>init()</code> does, and what <code>sql.Open("pgx", …)</code> looks up.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 1 — Settle <code>element_id</code> NULL vs <code>""</code></h2>
+
+<p>Carried forward from #008, and it's due now because the <code>INSERT</code> is where it becomes true.</p>
+
+<ul>
+  <li>SQL column: <code>element_id TEXT</code> — <strong>NULL allowed</strong></li>
+  <li>Go field: <code>ElementID string</code> — absent means <strong><code>""</code></strong></li>
+</ul>
+
+<p>An element-less <code>page_view</code> currently inserts an <strong>empty string</strong>, not NULL. In SQL those are two different values: <code>WHERE element_id IS NULL</code> will not find <code>''</code>, and <code>WHERE element_id = ''</code> will not find NULL. Whichever you choose, half of the future analytics queries written by someone who assumed the other one will silently return zero rows.</p>
+
+<p>Three places the conversion could live:</p>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>Where</th><th>Shape</th><th>Cost</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>The model</td><td><code>ElementID *string</code></td><td>Ripples back into #002/#004/#006 — JSON tags, <code>Validate()</code>, every test fixture, and a deref on every read</td></tr>
+    <tr><td>The store (Go side)</td><td>convert <code>""</code> → <code>nil</code> / <code>sql.NullString</code> just before the insert</td><td>One function, one file, the model stays a plain struct</td></tr>
+    <tr><td>The store (SQL side)</td><td>let the statement do it</td><td>One expression; there is a built-in function that returns NULL when two values are equal — find it</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="question">
+  <strong class="label">Questions to answer, not guess</strong>
+  <ol>
+    <li>Does "this page view had no element" mean <em>unknown</em> or <em>not applicable</em>? NULL is the SQL spelling of "no value"; <code>''</code> is a value that happens to be empty. Which is true here?</li>
+    <li>Does the <em>model</em> have a reason to change, or only the <em>database</em>? If only the database, why would the change land in <code>internal/model</code>?</li>
+    <li>You already learned in #006 that a <code>*time.Time</code> existed only to make a JSON tag fire, and that was the wrong reason to make a field a pointer. Does that lesson apply here or not? Be able to say which, and why.</li>
+  </ol>
+</div>
+
+<p>#013 will assert on whatever you choose. Write the decision down in this guide when you make it.</p>
+
+<hr class="step-divider">
+
+<h2>Step 2 — Design the <code>EventStore</code> interface</h2>
+
+<p>Third interface in the project. You have two precedents:</p>
+
+<pre><code>// internal/ingest/publisher.go
+type EventPublisher interface {
+    Publish(ctx context.Context, e model.ClickEvent) error
+}
+
+// internal/worker/consumer.go
+type EventConsumer interface {
+    Run(ctx context.Context, handle func(model.ClickEvent) error) error
+}</code></pre>
+
+<p>The obvious shape is the mirror of <code>Publish</code>. Before you accept the obvious one, three questions:</p>
+
+<div class="question">
+  <strong class="label">Decide before writing anything</strong>
+  <ol>
+    <li><strong>Single or batch?</strong> <code>Store(ctx, e)</code> vs <code>StoreBatch(ctx, []e)</code>. The worker consumes one message at a time, so where would a batch even come from? (And what would a batch do to the offset-commit rule in Step 4?) Don't build the batch version because it <em>sounds</em> faster — build it when something measures.</li>
+    <li><strong>Should a duplicate be visible to the caller?</strong> <code>ON CONFLICT DO NOTHING</code> succeeds and affects <strong>zero rows</strong>. <code>error</code> alone cannot tell "inserted" from "already there". Is that distinction worth returning — for a log line now, for a metric later, for #013's dedup assertion? A second return value is cheap today and an interface change tomorrow.</li>
+    <li><strong>Where does the interface live?</strong> #007 established the rule — Go defines an interface <strong>where it is consumed</strong>, not where it is implemented. So: who calls <code>Store</code>? Follow that honestly and it tells you the package. Then ask the second question: the implementation imports <code>pgx</code>. If it lands in <code>internal/worker</code>, that package now imports both Kafka <em>and</em> Postgres. Is that the boundary you want? (There is a third option, and it costs one new package.)</li>
+  </ol>
+</div>
+
+<div class="warn">
+  <strong class="label">⚠️ The trap in question 2</strong>
+  A duplicate is <strong>not an error</strong>. It is the system working exactly as <a href="../adr/0003-queue-based-decoupling.md">ADR-0003</a> designed it. If it returns an error, Step 4 will refuse to commit the offset and the worker will loop on that message forever.
+</div>
+
+<p>You also need a constructor and a closer, matching the shape of <code>NewKafkaPublisher</code>/<code>Close</code> and <code>NewKafkaConsumer</code>/<code>Close</code>. One convention across three components, not three.</p>
+
+<hr class="step-divider">
+
+<h2>Step 3 — Connection lifecycle, and the trap inside <code>sql.Open</code></h2>
+
+<p>Read <a href="https://pkg.go.dev/database/sql"><code>database/sql</code>'s package docs</a> — specifically <code>Open</code>, <code>Ping</code>, <code>DB</code>, and <code>ExecContext</code>. Do not skim <code>Open</code>'s doc comment; it says something that surprises nearly everyone.</p>
+
+<div class="warn">
+  <strong class="label">⚠️ sql.Open does not connect to anything</strong>
+  It validates arguments and returns a handle. A completely wrong host, a wrong password, a database that isn't running — all return a non-nil <code>*sql.DB</code> and a <strong>nil error</strong>. The failure surfaces later, on the first query, buried inside whatever code path happened to run first.
+  <br><br>
+  This is the exact failure family this project has hit five times now (#005 ×2, #006, #007 ×2): <strong>a green result over a broken thing.</strong> The tool that turns it into an honest startup failure is one method call on <code>*sql.DB</code>. Find it, and call it at startup — you want "database unreachable" at line 3 of <code>main</code>, not inside the first event.
+</div>
+
+<p>Also worth deciding once you're there:</p>
+
+<ul>
+  <li><strong><code>*sql.DB</code> is a pool, not a connection.</strong> It's safe for concurrent use and you create <strong>one</strong> for the process. What happens if you <code>sql.Open</code> inside the handler instead? (Answer that before writing the constructor.)</li>
+  <li><strong>Pool limits.</strong> <code>SetMaxOpenConns</code> / <code>SetMaxIdleConns</code> / <code>SetConnMaxLifetime</code> exist. With one sequential worker the defaults are fine — but know that the default for max open connections is <em>unlimited</em>, and Postgres has a hard <code>max_connections</code>. Note it; don't tune what you haven't measured.</li>
+  <li><strong>DSN from where?</strong> Apply #006's rule: does it vary per environment (⇒ an input, so env var with a default) or is it a fact about the program (⇒ a const)? Compare against <code>KAFKA_BROKERS</code>. Your defaults are in <a href="../../docker-compose.yml">docker-compose.yml</a>: user <code>app_user</code>, db <code>app_db</code>, port <code>5432</code>.</li>
+</ul>
+
+<div class="warn">
+  <strong class="label">⚠️ The startup config log line has earned its keep twice — but a DSN contains a password</strong>
+  Logging the resolved config is right; logging the credential is not. Logs get shipped, pasted into issues, and screenshotted. Decide what to print.
+</div>
+
+<p><code>defer db.Close()</code> in the <code>run() error</code> pattern — #007 already taught you why <code>log.Fatalf</code> would skip it.</p>
+
+<hr class="step-divider">
+
+<h2>Step 4 — The commit gate: the real work of this issue</h2>
+
+<p>This is where #009 is more than "add an INSERT".</p>
+
+<p>Your consumer's contract, written in <code>internal/worker/consumer.go:23</code>, currently promises:</p>
+
+<blockquote class="scope-note">
+<em>If unmarshaling fails <strong>or handle returns an error</strong>, the error is logged, the message offset is committed to avoid partition blocking, and processing continues with the next message.</em>
+</blockquote>
+
+<p>That promise was correct for #007, where the only failure was an unparseable message. It is <strong>wrong for a failed database write</strong>. If the DB is down and you commit anyway, the message is marked done and never comes back — data loss, and it defeats every offset decision #007 made (<a href="../adr/0003-queue-based-decoupling.md">ADR-0003</a>'s at-least-once dies here).</p>
+
+<p>So #009 changes the <strong>interface's documented contract</strong>, not just a branch. Update the doc comment; an unwritten contract is how the next issue becomes a debugging session.</p>
+
+<h3>4.1 Two error classes, one <code>error</code> value</h3>
+
+<p><code>handle</code> returns a bare <code>error</code>. <code>Run</code> now has to make a decision it has no information for:</p>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>Failure</th><th>Will retrying ever succeed?</th><th>Correct action</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Message isn't valid JSON</td><td><strong>No</strong> — the bytes will never change</td><td>log, <strong>commit</strong>, move on</td></tr>
+    <tr><td><code>Validate()</code> fails (well-formed, wrong content)</td><td><strong>No</strong></td><td>log, <strong>commit</strong>, move on</td></tr>
+    <tr><td>Postgres is down / connection refused</td><td><strong>Yes</strong>, once it's back</td><td>log, <strong>don't commit</strong>, retry</td></tr>
+    <tr><td><code>NOT NULL</code> / type constraint violation on a row</td><td><strong>No</strong> — this row is malformed for the schema</td><td>…you decide</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>The third row is new. The fourth is the interesting one: it's a poison pill wearing a database costume, and "don't commit" would wedge the partition on it forever.</p>
+
+<div class="question">
+  <strong class="label">How does Run tell these apart from one error?</strong>
+  You already own the tool from #007 — <code>errors.Is</code>. Three shapes to weigh:
+  <ul>
+    <li>a <strong>sentinel</strong> error the store returns for retryable failures (<code>errors.Is(err, ErrRetryable)</code>)</li>
+    <li>a <strong>typed</strong> error with a method (<code>var re RetryableError; errors.As(...)</code>)</li>
+    <li><strong>two callbacks</strong>, or a richer return from <code>handle</code></li>
+  </ul>
+  Pick one and be able to say why the other two lose. Whichever you choose, <code>%w</code> wrapping has to be preserved all the way up or <code>errors.Is</code> quietly returns false — which is the #007 bug where <code>errors.Is(ctx.Err(), io.EOF)</code> was always false while <em>looking</em> handled.
+</div>
+
+<h3>4.2 The consequence you must design for</h3>
+
+<p>Don't-commit-on-failure means: <strong>if Postgres is down, the worker re-fetches the same message immediately, fails, and loops.</strong> At full speed. That's a CPU spin and a log flood, and it looks like a crash loop to anyone watching.</p>
+
+<p>Is that acceptable? Partly — refusing to advance <em>is</em> the correct back-pressure; the pipeline stalling beats the pipeline lying. But a tight loop is not the same as back-pressure. What's missing between "retry" and "retry immediately, forever"?</p>
+
+<div class="question">
+  <strong class="label">Questions worth stopping on</strong>
+  <ol>
+    <li>Where does a delay belong — in the store, in <code>handle</code>, or in <code>Run</code>'s failure branch? (Which one still works if you later swap the store?)</li>
+    <li>Should retries be bounded, or is stalling forever on an unreachable database the honest behaviour for an at-least-once pipeline?</li>
+    <li>After a fetch fails to commit, does <code>FetchMessage</code> actually hand you the <em>same</em> message again, or the <em>next</em> one? Uncommitted is not the same as un-consumed. <strong>Check what your reader does before you assume redelivery</strong> — this is exactly the "check the artefact, not the proxy" rule, and it is the single most important thing to verify in Step 7.</li>
+  </ol>
+</div>
+
+<h3>4.3 Consolidate before you add</h3>
+
+<p>#007's review already flagged it: there are <strong>three near-duplicate log-and-commit blocks</strong> in <code>Run</code> (<code>consumer.go:57</code>, <code>:69</code>, <code>:80</code>). You are about to add a fourth branch that behaves differently from all three. Restructure first, then add — otherwise the one branch that <em>must not</em> commit ends up visually identical to three that must.</p>
+
+<h3>4.4 The <code>handle</code> signature has no <code>ctx</code></h3>
+
+<p><code>handle func(model.ClickEvent) error</code> — no context. But <code>Store</code> needs one. Your options are to capture the outer <code>ctx</code> in the closure in <code>main</code>, or to change the interface to <code>handle func(context.Context, model.ClickEvent) error</code>.</p>
+
+<div class="warn">
+  <strong class="label">⚠️ The captured ctx is the one from signal.NotifyContext</strong>
+  <ul>
+    <li>Ctrl+C cancels it → an <strong>in-flight INSERT is cancelled</strong> → the write fails → the offset isn't committed → the message is redelivered on next start. That is <em>not</em> data loss (at-least-once holds), but it is not "finish in-flight work" either.</li>
+    <li>The same cancelled ctx is then passed to <code>CommitMessages</code>, so <strong>even a successful write may fail to commit</strong> during shutdown.</li>
+  </ul>
+  That's #010's territory (<code>context.WithoutCancel</code> is the stdlib answer to the second bullet — Go 1.21+), so you are <strong>not</strong> required to solve it here. You <em>are</em> required to know it's there and to choose the signature deliberately: changing the interface costs one line today and a bigger diff once #013 has fakes built against it.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 5 — Startup ordering</h2>
+
+<p>#008 gave Postgres a <code>pg_isready</code> healthcheck for exactly this. The worker isn't in Compose yet, so the ordering question is: what happens when you <code>docker compose up</code> and start the worker before Postgres finishes initialising?</p>
+
+<p>Step 3's connectivity check turns that into a clean, loud failure — which may be all you want for local development. Ask whether "fail fast and let me re-run it" or "wait and retry" is the right behaviour for a worker, and whether that answer changes when it's a container in Compose with a <code>depends_on: service_healthy</code>.</p>
+
+<p>Note this is the same shape as Step 4.2's retry question. If you solve them with two unrelated mechanisms, that's worth noticing.</p>
+
+<hr class="step-divider">
+
+<h2>Step 6 — Skeleton</h2>
+
+<p>Signatures only — bodies are yours.</p>
+
+<pre><code>// package and file location: your call in Step 2
+
+type EventStore interface {
+    // Store persists one event.  &lt;- write the real doc comment, including:
+    //   - what a duplicate event_id does (and that it is NOT an error)
+    //   - which failures are retryable
+    Store(ctx context.Context, e model.ClickEvent) error
+}
+
+type PostgresStore struct {
+    db *sql.DB
+}
+
+func NewPostgresStore(dsn string) (*PostgresStore, error)   // &lt;- why does this one return an
+                                                            //    error when NewKafkaConsumer doesn't?
+
+func (s *PostgresStore) Store(ctx context.Context, e model.ClickEvent) error
+
+func (s *PostgresStore) Close() error</code></pre>
+
+<p>The statement, in shape only:</p>
+
+<pre><code>INSERT INTO click_events (event_id, type, element_id, page_url, session_id, occurred_at, received_at)
+VALUES ($1, …)                    &lt;- placeholders, never string concatenation
+ON CONFLICT (event_id) DO NOTHING</code></pre>
+
+<div class="why">
+  <strong class="label">Why placeholders are not a style preference</strong>
+  Building this string with <code>fmt.Sprintf</code> and a <code>page_url</code> from the internet is the textbook SQL-injection hole, and <code>page_url</code> is attacker-controlled by definition. <code>ExecContext</code> with arguments is also what makes <code>ON CONFLICT</code> cheap to keep correct.
+</div>
+
+<p>The worker loop, in pseudocode — <strong>the diff from #007 is one branch</strong>:</p>
+
+<pre><code>for {
+    FetchMessage(ctx)
+    if ctx cancelled              → return nil
+    unmarshal
+    if unmarshal fails            → log, COMMIT, continue      &lt;- unchanged (never retryable)
+    if handle(event) fails:
+        if retryable (DB down)    → log, DO NOT COMMIT, back off, continue   &lt;- NEW
+        else                      → log, COMMIT, continue      &lt;- poison pill
+    COMMIT                                                     &lt;- only now is it durable
+}</code></pre>
+
+<p><strong>Build order:</strong> <code>go get</code> the driver → skeleton with empty bodies → <code>go build ./...</code> green → <code>NewPostgresStore</code> + Step 3's connectivity check → <code>Store</code> → restructure <code>Run</code> (4.3) → wire <code>main</code>. Compiling first; a syntax error blinds every other Go tool (<a href="kafka-testing-runbook.md">runbook §9</a>).</p>
+
+<p><strong>Out of scope — do not build here:</strong> graceful shutdown (#010), <code>slog</code> (#011), the health endpoint (#012), integration tests (#013), a dead-letter topic (#D09).</p>
+
+<hr class="step-divider">
+
+<h2>Step 7 — Prove it</h2>
+
+<p>The discipline that has caught every bug in this project: <strong>check the artefact, not the proxy.</strong> A log line saying <code>[EVENT] ID=…</code> is the proxy. <code>SELECT</code> is the artefact.</p>
+
+<ol>
+  <li><code>docker compose up</code> → API → worker. <code>curl</code> a batch of 3 events across 2 sessions (<a href="kafka-testing-runbook.md">runbook §5</a>).</li>
+  <li>
+    <pre><code>docker exec -it postgres psql -U app_user -d app_db \
+  -c 'SELECT event_id, type, element_id, session_id FROM click_events ORDER BY received_at;'</code></pre>
+    Three rows, correct values.
+  </li>
+  <li><strong>Dedup, and you have free fixtures.</strong> <code>click-events</code> already holds duplicate <code>event_id</code>s from repeated curls across #006/#007, so a fresh consumer group replays them at you. Confirm <code>SELECT count(*)</code> counts <strong>distinct events, not messages consumed</strong>. Compare against the worker's log line count — they should differ, and you should be able to explain the gap exactly.</li>
+  <li>
+    <strong>Verify your Step 1 decision.</strong> Post a <code>page_view</code> with no <code>element_id</code>, then:
+    <pre><code>SELECT count(*) FROM click_events WHERE element_id IS NULL;
+SELECT count(*) FROM click_events WHERE element_id = '';</code></pre>
+    One of these is 1 and the other is 0. Confirm it's the one you chose — not the one you assumed.
+  </li>
+  <li><strong>The one that matters: kill the database mid-run.</strong> <code>docker compose stop postgres</code>, <code>curl</code> a batch, watch the worker. Then <code>start</code> it again. <strong>Does the event that arrived while Postgres was down end up in the table?</strong> If yes, Step 4 works and at-least-once survived a real outage. If it's missing, you committed an offset you shouldn't have. This is the criterion nobody can infer from reading the code.</li>
+  <li>Restart the worker (<code>^C</code>, re-run). No duplicate rows, no missing rows.</li>
+</ol>
+
+<div class="warn">
+  <strong class="label">⚠️ Do not write exact-equality timestamp assertions</strong>
+  <code>received_at</code> is nanoseconds in Go, milliseconds in the Kafka envelope, microseconds in <code>timestamptz</code> (<a href="../data-model.md">data-model.md §4.1</a>). Round-tripped values will not match, and the mismatch is silent truncation, not a bug.
+</div>
+
+<hr class="step-divider">
+
+<h2>Step 8 — Self-check</h2>
+
+<ul class="checklist">
+  <li><input type="checkbox" id="c1"><label for="c1"><code>EventStore</code> interface + a Postgres implementation</label></li>
+  <li><input type="checkbox" id="c2"><label for="c2">Worker inserts each consumed event</label></li>
+  <li><input type="checkbox" id="c3"><label for="c3"><code>INSERT … ON CONFLICT (event_id) DO NOTHING</code>, <strong>observed</strong> deduping real duplicates</label></li>
+  <li><input type="checkbox" id="c4"><label for="c4">DB errors logged; a single failure does not crash the worker</label></li>
+  <li><input type="checkbox" id="c5"><label for="c5"><strong>A failed DB write does not commit the offset</strong> — proven by the Step 7.5 outage test</label></li>
+  <li><input type="checkbox" id="c6"><label for="c6">Rows visible via <code>psql</code> after an end-to-end run</label></li>
+</ul>
+
+<h3>Decision status</h3>
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr><th>#</th><th>Decision</th><th>State</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>1</td><td><code>element_id</code>: NULL vs <code>''</code>, and where the conversion lives</td><td><span class="chip done">✅ the empty string, enforced by <code>NOT NULL DEFAULT</code> — no Go conversion needed</span></td></tr>
+    <tr><td>2</td><td><code>EventStore</code> shape (single/batch, duplicate visibility) + package</td><td><span class="chip done">✅ single <code>Store(ctx, e) (inserted bool, err error)</code>, own <code>internal/store</code> package</span></td></tr>
+    <tr><td>3</td><td>How <code>Run</code> distinguishes retryable from permanent failures</td><td><span class="chip done">✅ sentinel <code>worker.ErrRetryable</code>; <code>store.IsRetryable</code> splits on whether Postgres answered</span></td></tr>
+    <tr><td>4</td><td>Back-off policy when the DB is unreachable</td><td><span class="chip done">✅ retry <strong>in place</strong>, exponential 500ms→30s cap, offset uncommitted</span></td></tr>
+    <tr><td>5</td><td>Does <code>handle</code> take a <code>ctx</code> now, or in #010?</td><td><span class="chip done">✅ now — <code>handle func(context.Context, model.ClickEvent) error</code></span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Bring the diff <strong>plus your reasoning on all five</strong>. That's where the review will be — the <code>INSERT</code> itself is the least interesting line in the issue.</p>
+
+<p><strong>And the rule this project keeps re-learning:</strong> a criterion is closed when you've <em>seen</em> it, not when the code that should cause it compiles.</p>
+
+<footer>
+  CustomerAnalytics · SDEV mentorship guide · generated from <code>009-event-store.md</code>
+</footer>
+
+</body>
+</html>

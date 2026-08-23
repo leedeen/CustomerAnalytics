@@ -26,7 +26,7 @@ Two folders, two different jobs — don't confuse them:
 
 - **`docs/*.md` + `docs/adr/`** answer ***why*** — design, decisions, trade-offs. Owned by the SA. Long-lived; changed by writing a new ADR, never by silently rewriting.
 - **`docs/sdev-guides/`** answers ***how do I build and check this*** — checklists, commands, skeletons. Owned by the SDEV. Two kinds live there:
-  - **Per-issue guides** (`006-kafka-producer.md`, `007-kafka-consumer.md`) — scaffolding, deliberately disposable once their issue closes. Kept as a learning record, not as truth. Each closed guide carries a banner listing what it got right, what it left open, and what it got *wrong* — read that before trusting anything below it.
+  - **Per-issue guides** (`006-kafka-producer.md`, `007-kafka-consumer.md`, `008-postgres-setup.md`, `009-event-store.md`) — scaffolding, deliberately disposable once their issue closes. Kept as a learning record, not as truth. Each closed guide carries a banner listing what it got right, what it left open, and what it got *wrong* — read that before trusting anything below it.
   - **[kafka-testing-runbook.md](sdev-guides/kafka-testing-runbook.md)** — **living**. The commands for proving the pipeline actually moves bytes. Read it before verifying any issue from `#007` on.
 
 If an SA doc and an SDEV guide disagree, the SA doc wins and the guide is stale — say so.

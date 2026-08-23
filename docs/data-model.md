@@ -79,7 +79,7 @@ The physical engine is **not yet chosen** — see [ADR-0005](adr/0005-database-s
 |--------|------|-------------|-------|
 | `event_id` | UUID | PRIMARY KEY | Primary key gives us free dedup on insert. |
 | `type` | text/enum | NOT NULL | |
-| `element_id` | text | NULL allowed | |
+| `element_id` | text | **NOT NULL, defaults to `''`** | An absent element is the **empty string, never NULL** — decided in `#009`, see §5.2. |
 | `page_url` | text | NOT NULL | |
 | `session_id` | text | NOT NULL, indexed | We'll query "all events in a session". |
 | `occurred_at` | timestamptz | NOT NULL, indexed | Time-range queries are the common analytics access pattern. |
@@ -92,11 +92,11 @@ The physical engine is **not yet chosen** — see [ADR-0005](adr/0005-database-s
 This is design guidance for *when you choose Postgres*. Treat it as a sketch to adapt, not code to paste:
 
 ```sql
--- indicative only — owned and finalised under #008/#009
+-- finalised under #008/#009 — matches scripts/init.sql
 CREATE TABLE click_events (
     event_id    UUID PRIMARY KEY,
     type        TEXT NOT NULL,
-    element_id  TEXT,
+    element_id  TEXT NOT NULL DEFAULT '',   -- never NULL, see §5.2
     page_url    TEXT NOT NULL,
     session_id  TEXT NOT NULL,
     occurred_at TIMESTAMPTZ NOT NULL,
@@ -107,6 +107,18 @@ CREATE INDEX idx_click_events_session_id  ON click_events (session_id);
 ```
 
 > 🧠 **SDEV will ask you:** what does the `PRIMARY KEY` on `event_id` do when the worker tries to insert the *same* event twice after a redelivery? (Hint: look up `INSERT ... ON CONFLICT DO NOTHING`.) This is how the at-least-once design stays correct.
+
+### 5.2 `element_id` is never NULL — decided in #009 (2026-08-23)
+
+The Go model carries `ElementID` as a plain `string`, so "no element" arrives as `""`. Two representations were available and **`''` was chosen**, with the column tightened to `NOT NULL DEFAULT ''` so the database enforces it rather than trusting the writer.
+
+**Why:** the failure mode on the NULL side is silent. SQL's three-valued logic means `WHERE element_id != 'buy-now'` does *not* return rows where `element_id` is NULL — a negative filter quietly drops data, and nothing in the result set says so. The failure mode on the `''` side is loud by comparison: `WHERE element_id IS NULL` returns zero rows, every time, which is obviously wrong the first time anyone runs it.
+
+**Cost accepted:** the column can no longer distinguish *unknown* from *not applicable*. Today nothing needs that distinction — a `page_view` has no element by definition, which is "not applicable", and the collector never reports "I couldn't tell". If a future event type genuinely needs "unknown", that is a schema change and a new decision.
+
+**When it was cheap:** the table was empty (0 rows) when the decision was made, so `SET NOT NULL` succeeded instantly — no migration, no data loss. It would not have been free later.
+
+> Queries should test `element_id = ''`, never `IS NULL`.
 
 ## 6. Validation rules (for #004)
 

@@ -1,7 +1,9 @@
 CREATE TABLE IF NOT EXISTS click_events (
     event_id    UUID PRIMARY KEY,
     type        TEXT NOT NULL,
-    element_id  TEXT,
+    -- Never NULL: the Go model carries element_id as a plain string, so an
+    -- absent element is written as ''. See data-model.md §5.
+    element_id  TEXT NOT NULL DEFAULT '',
     page_url    TEXT NOT NULL,
     session_id  TEXT NOT NULL,
     occurred_at TIMESTAMPTZ NOT NULL,

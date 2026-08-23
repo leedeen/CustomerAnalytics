@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"time"
@@ -94,7 +94,7 @@ func (h *Handler) ServeEvents(w http.ResponseWriter, r *http.Request) {
 
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		// This log handles the rare case where encoding fails after headers are sent
-		log.Printf("failed to encode response payload: %v", err)
+		slog.Error("failed to encode response payload", slog.Any("error", err))
 	}
 }
 
@@ -120,6 +120,6 @@ func writeError(w http.ResponseWriter, status int, code, message string, index *
 	// 4. JSON-encode the payload directly to the response writer
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		// 5. If encode fails: log it (headers/status are already sent)
-		log.Printf("failed to encode error response: %v", err)
+		slog.Error("failed to encode error response", slog.Any("error", err))
 	}
 }
