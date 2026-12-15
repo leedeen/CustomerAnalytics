@@ -6,9 +6,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/ingest"
-	"github.com/leedeen01/CustomerAnalytics/internal/logging"
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/ingest"
+	"github.com/leedeen/CustomerAnalytics/internal/logging"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
 )
 
 func main() {

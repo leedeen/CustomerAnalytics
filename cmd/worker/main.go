@@ -10,10 +10,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/logging"
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
-	"github.com/leedeen01/CustomerAnalytics/internal/store"
-	"github.com/leedeen01/CustomerAnalytics/internal/worker"
+	"github.com/leedeen/CustomerAnalytics/internal/logging"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/store"
+	"github.com/leedeen/CustomerAnalytics/internal/worker"
 )
 
 const defaultDSN = "postgres://app_user:app_password@localhost:5432/app_db?sslmode=disable"

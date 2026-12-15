@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
 )
 
 // The clerk holds the contract, never a Kafka client.

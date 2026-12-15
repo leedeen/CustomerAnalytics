@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/ingest"
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
-	"github.com/leedeen01/CustomerAnalytics/internal/store"
-	"github.com/leedeen01/CustomerAnalytics/internal/worker"
+	"github.com/leedeen/CustomerAnalytics/internal/ingest"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/store"
+	"github.com/leedeen/CustomerAnalytics/internal/worker"
 )
 
 const (

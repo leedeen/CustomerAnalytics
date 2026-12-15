@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
 	// TODO(you): you'll need more — strings/bytes for bodies, encoding/json
 	// decode the response, context + your model package for the fakes.
 )

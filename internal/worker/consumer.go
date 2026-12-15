@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
 	"github.com/segmentio/kafka-go"
 )
 

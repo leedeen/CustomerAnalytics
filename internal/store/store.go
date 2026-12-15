@@ -19,7 +19,7 @@ import (
 	// effect only — nothing in this package references it by name.
 	_ "github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/leedeen01/CustomerAnalytics/internal/model"
+	"github.com/leedeen/CustomerAnalytics/internal/model"
 )
 
 // EventStore persists click events.

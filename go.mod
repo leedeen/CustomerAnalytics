@@ -1,4 +1,4 @@
-module github.com/leedeen01/CustomerAnalytics
+module github.com/leedeen/CustomerAnalytics
 
 go 1.25.0
 
